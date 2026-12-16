@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1022" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Thème posé avant le premier affichage : pas de flash clair en mode sombre.
+      try {
+        var t = localStorage.getItem('footiq-theme')
+        if (t !== 'light' && t !== 'dark')
+          t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        document.documentElement.dataset.theme = t
+      } catch (e) {}
+    </script>
+    <title>FootIQ · Le football décrypté par les données</title>
+    <meta
+      name="description"
+      content="Portraits de joueurs et de clubs, rôles de jeu, classements, graphiques et scouting : le football européen décrypté par les données, du top 5 aux deuxièmes divisions."
+    />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="FootIQ" />
+    <meta property="og:title" content="FootIQ · Le football décrypté par les données" />
+    <meta
+      property="og:description"
+      content="Portraits, rôles de jeu, classements et scouting des championnats européens."
+    />
+    <meta property="og:locale" content="fr_FR" />
+    <meta name="twitter:card" content="summary" />
+  </head>
+  <body>
+    <noscript>FootIQ a besoin de JavaScript pour afficher les données.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

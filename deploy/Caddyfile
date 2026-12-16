@@ -1,0 +1,30 @@
+# FootIQ en production. DOMAIN vient de backend/.env (ex. footiq.fr).
+# Caddy obtient et renouvelle seul le certificat HTTPS (Let's Encrypt).
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# API : le backend n'est joignable que par ce chemin
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# Site : fichiers compilés ; toute autre adresse renvoie l'appli (/joueurs/…, /mentions-legales)
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,34 @@
+# Production (serveur Oracle) : à combiner avec docker-compose.yml.
+#   docker compose --env-file backend/.env -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Seul Caddy (service web) est exposé sur Internet, en 80 et 443. PostgreSQL et le backend
+# restent sur le réseau interne de Docker.
+services:
+  db:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    environment:
+      # une question à l'assistant par visiteur et par jour (modifiable dans backend/.env)
+      ASSISTANT_DAILY_LIMIT: ${ASSISTANT_DAILY_LIMIT:-1}
+
+  web:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in backend/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

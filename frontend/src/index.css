@@ -1,0 +1,98 @@
+:root {
+  /* Thème clair : fond lavande, encre bleu nuit, accent violet.
+     Les noms historiques sont gardés : --white = encre la plus forte, --night = son contraire. */
+  --ink: #0f172a;
+  --nav: #0b1022;
+  --accent: #5b5bd6;
+  --accent-strong: #4338ca;
+  --accent-soft: #e4e4fb;
+
+  --night: #ffffff;
+  --page: #eceefb;
+  --surface: #ffffff;
+  --surface-2: #f6f7fe;
+  --surface-3: #e9ebfa;
+  --grass: #4f46e5;
+  --grass-light: #6366f1;
+  --turf: #5b5bd6;
+  --turf-bright: #4338ca;
+
+  --chalk: #ffffff;
+  --text: #1e293b;
+  --muted: #64748b;
+  --line: rgb(15 23 42 / 0.09);
+  --line-strong: rgb(15 23 42 / 0.15);
+  --white: #0f172a;
+  --white-soft: rgb(15 23 42 / 0.035);
+  --white-mid: rgb(15 23 42 / 0.08);
+  --gold: #f59e0b;
+  --danger: #e11d48;
+
+  --radius: 18px;
+  --radius-sm: 11px;
+  --shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 8px 24px rgb(15 23 42 / 0.06);
+  --mow: linear-gradient(var(--surface), var(--surface));
+
+  font-family: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+}
+
+body:has(.player-stats-backdrop) {
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: #ffffff;
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

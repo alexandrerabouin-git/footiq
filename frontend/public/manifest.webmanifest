@@ -1,0 +1,10 @@
+{
+  "name": "FootIQ · Le football décrypté par les données",
+  "short_name": "FootIQ",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eceefb",
+  "theme_color": "#0b1022",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
