@@ -207,6 +207,7 @@ export function ProfileExplorer({
   focus,
   request,
   onSelection,
+  comparePlaceholder,
 }: {
   entities: ProfileEntity[]
   initialId: string | undefined
@@ -225,6 +226,9 @@ export function ProfileExplorer({
   request?: { ids: string[]; nonce: number }
   /** Sélection affichée, pour l'inscrire dans l'adresse (vide tant que rien n'est choisi). */
   onSelection?: (ids: string[]) => void
+  /** Donné : on ne compare qu'au sein du groupe de la référence (même poste) ; texte du
+   *  champ « Comparer avec » pour ce groupe. */
+  comparePlaceholder?: (cohort: string) => string
 }) {
   const [mainId, setMainId] = useState<string | undefined>(request?.ids[0])
   const [comparedIds, setComparedIds] = useState<string[]>(request?.ids.slice(1) ?? [])
@@ -249,9 +253,13 @@ export function ProfileExplorer({
     [entities],
   )
   const main = byId.get(mainId ?? '') ?? byId.get(initialId ?? '') ?? entities[0]
+  const sameGroupOnly = !!comparePlaceholder
+  const comparable = (entity: ProfileEntity) =>
+    !!main && entity.id !== main.id && (!sameGroupOnly || entity.cohort === main.cohort)
+  // un joueur d'un autre poste (lien ancien, référence changée) sort de la comparaison
   const compared = comparedIds
     .map((id) => byId.get(id))
-    .filter((entity): entity is ProfileEntity => !!entity && entity.id !== main?.id)
+    .filter((entity): entity is ProfileEntity => !!entity && comparable(entity))
 
   // La sélection s'écrit dans l'adresse : un lien envoyé rouvre la même comparaison.
   const selection =
@@ -320,9 +328,9 @@ export function ProfileExplorer({
         />
         {compared.length < MAX_COMPARED && (
           <EntityPicker
-            entities={entities.filter((entity) => entity.id !== main.id)}
+            entities={entities.filter(comparable)}
             label="Comparer avec"
-            placeholder={`Ajouter ${noun.search}`}
+            placeholder={comparePlaceholder?.(main.cohort) ?? `Ajouter ${noun.search}`}
             onPick={(entity) =>
               setComparedIds((ids) =>
                 ids.includes(entity.id) ? ids : [...ids, entity.id].slice(-MAX_COMPARED),

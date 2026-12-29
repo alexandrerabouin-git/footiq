@@ -423,6 +423,9 @@ export function PlayerRankingPage({
           `Stats clés du poste. Centiles par 90 min face aux ${keyStats?.groups[cohort]?.size ?? ''} ${keyStats?.groups[cohort]?.plural ?? 'joueurs'} ${tierOf(tier).of} ayant joué au moins ${DEFAULT_PLAYING_TIME} % des minutes de leur club. * : ajusté à la possession de l’équipe.`
         }
         noun={{ one: 'du joueur', search: 'un joueur' }}
+        comparePlaceholder={(cohort) =>
+          `Ajouter : ${(keyStats?.groups[cohort]?.plural ?? 'joueurs du même poste').toLocaleLowerCase('fr')} uniquement`
+        }
       />
     ) : null
 
