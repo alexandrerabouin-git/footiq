@@ -20,7 +20,6 @@ import {
   formatRankingValue,
   featureLabel,
   initials,
-  percentileColor,
   rankedStatValue,
   type ValueMode,
 } from '../format'
@@ -46,38 +45,26 @@ import type {
 
 const ROWS_STEP = 100
 
-/** Indice FootIQ : moyenne pondérée des centiles sur les stats clés du poste (sur 100). */
-const INDEX_FEATURE: TeamRankingFeature = {
-  key: 'index:overall',
-  label: 'Indice FootIQ',
+/** Valeur marchande (source : profils BSD), en euros. */
+const VALUE_FEATURE: TeamRankingFeature = {
+  key: 'profile:market_value',
+  label: 'Valeur marchande',
   category: 'Synthèse',
-  unit: 'total',
+  unit: 'money',
 }
 
 function getPlayerRankingValue(
   player: PlayerRankingRow,
   feature: TeamRankingFeature,
   mode: ValueMode,
-  indexOf: (id: string) => number | null,
+  valueOf: (id: string) => number | null = () => null,
 ): number | null {
-  if (feature.key === INDEX_FEATURE.key) return indexOf(player.player_id)
+  if (feature.key === VALUE_FEATURE.key) return valueOf(player.player_id)
   const [, groupKey, statKey] = feature.key.split(':')
   const stat = player.groups
     .find((group) => group.key === groupKey)
     ?.stats.find((item) => item.key === statKey)
   return rankedStatValue(stat, mode)
-}
-
-function IndexPill({ value }: { value: number | null }) {
-  if (value === null) return <span className="index-pill is-empty">—</span>
-  return (
-    <span
-      className="index-pill"
-      style={{ '--pill': percentileColor(value) } as CSSProperties}
-    >
-      {value}
-    </span>
-  )
 }
 
 function ageText(profile: PlayerProfile | null | undefined) {
@@ -138,10 +125,6 @@ export function PlayerRankingPage({
     reload,
   } = useApi<PlayerRankingResponse>(urls.playerRanking(tier))
   const { data: keyStats } = useApi<KeyStatsTable>(urls.playerKeyStats(tier))
-  const indexOf = useCallback(
-    (id: string) => keyStats?.players[id]?.index ?? null,
-    [keyStats],
-  )
 
   const rankingPlayersById = useMemo(
     () =>
@@ -151,6 +134,10 @@ export function PlayerRankingPage({
           .map((player) => [player.id, player]),
       ),
     [collection],
+  )
+  const marketValueOf = useCallback(
+    (id: string) => rankingPlayersById.get(id)?.profile?.market_value_eur ?? null,
+    [rankingPlayersById],
   )
   const curatedPlayers = useMemo(
     () =>
@@ -190,7 +177,7 @@ export function PlayerRankingPage({
       }
     }
     return [
-      INDEX_FEATURE,
+      VALUE_FEATURE,
       ...[...featuresByKey.values()].sort(
         (a, b) => playerStatOrder(a.key) - playerStatOrder(b.key),
       ),
@@ -259,8 +246,8 @@ export function PlayerRankingPage({
   const chartPoints = useMemo(
     () =>
       eligiblePlayers.flatMap((player) => {
-        const x = getPlayerRankingValue(player, xFeature, mode, indexOf)
-        const y = getPlayerRankingValue(player, yFeature, mode, indexOf)
+        const x = getPlayerRankingValue(player, xFeature, mode, marketValueOf)
+        const y = getPlayerRankingValue(player, yFeature, mode, marketValueOf)
         if (x === null || y === null) return []
         return [
           {
@@ -277,14 +264,19 @@ export function PlayerRankingPage({
           },
         ]
       }),
-    [eligiblePlayers, mode, rankingPlayersById, xFeature, yFeature, indexOf],
+    [eligiblePlayers, mode, rankingPlayersById, xFeature, yFeature, marketValueOf],
   )
   const rankedPlayers = useMemo(
     () =>
       eligiblePlayers
         .map((player) => ({
           player,
-          value: getPlayerRankingValue(player, activePlayerRankingFeature, mode, indexOf),
+          value: getPlayerRankingValue(
+            player,
+            activePlayerRankingFeature,
+            mode,
+            marketValueOf,
+          ),
         }))
         .filter(
           (entry): entry is { player: PlayerRankingRow; value: number } =>
@@ -297,7 +289,7 @@ export function PlayerRankingPage({
             : -difference ||
                 a.player.player_name.localeCompare(b.player.player_name, 'fr')
         }),
-    [activePlayerRankingFeature, eligiblePlayers, mode, indexOf],
+    [activePlayerRankingFeature, eligiblePlayers, mode, marketValueOf],
   )
 
   const axis = (feature: TeamRankingFeature) => ({
@@ -675,9 +667,6 @@ export function PlayerRankingPage({
                       <th scope="col">Âge</th>
                       <th scope="col">Valeur</th>
                       <th scope="col">Minutes</th>
-                      <th scope="col" title="Indice FootIQ, sur 100">
-                        Indice
-                      </th>
                       <th scope="col" className="club-ranking-value-heading">
                         {activeLabel}
                       </th>
@@ -734,9 +723,6 @@ export function PlayerRankingPage({
                             <td>{ageText(profile)}</td>
                             <td className="ranking-amount">{valueText(profile)}</td>
                             <td className="ranking-amount">{minutesText(player)}</td>
-                            <td>
-                              <IndexPill value={indexOf(player.player_id)} />
-                            </td>
                             <td className="club-ranking-value">
                               {formatRankingValue(value, activePlayerRankingFeature)}
                               <ValueBar value={value} max={maxPlayerValue} />

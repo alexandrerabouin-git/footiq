@@ -18,7 +18,6 @@ from app.analysis.catalog import (
     POSSESSION_ADJUSTED,
     position_group,
     PLAYER_THEMES,
-    TEAM_PIZZA,
     TEAM_SUMMARY,
     TEAM_THEMES,
     curate,
@@ -85,6 +84,9 @@ class Club:
     image_url: str | None = None
     tier: str = "top5"
     league_key: str | None = None
+    # effectif actuel (même source que la colonne du classement des clubs)
+    squad_value: int | None = None  # somme des valeurs marchandes, en euros
+    top_value: dict | None = None  # joueur le plus cher : id, name, value
 
 
 @dataclass
@@ -93,6 +95,8 @@ class Dataset:
     players: dict[str, Player]
     clubs: dict[str, Club]
     loaded_at: float
+    # note FootIQ de chaque match : (match_id, player_id) -> {"rating", "group"}
+    match_ratings: dict[tuple[str, str], dict] = field(default_factory=dict)
 
 
 def _age(dob: str | None) -> int | None:
@@ -135,11 +139,44 @@ def rank_value(p: "Player", key: str) -> float | None:
     return s.get("adjusted", s.get("value"))
 
 
+ZONE_COLUMNS = ("zone_def", "zone_mid", "zone_off", "zone_box", "zone_left", "zone_axis",
+                "zone_right", "zone_wide")
+
+
+def _with_spread(zones: dict[str, float]) -> dict[str, float]:
+    """Dispersion : 1 = actions réparties partout, 0 = concentrées dans une seule zone."""
+    thirds = [zones[k] for k in ("zone_def", "zone_mid", "zone_off")]
+    lanes = [zones[k] for k in ("zone_left", "zone_axis", "zone_right")]
+    mix = [t * la for t in thirds for la in lanes]
+    zones["zone_spread"] = -sum(m * math.log(m) for m in mix if m > 0) / math.log(9)
+    return zones
+
+
+def _zones_from_marts(session, season: str) -> dict[str, dict[str, float]] | None:
+    """Zones calculées par dbt (schéma « analytics ») ; None si dbt n'a jamais tourné."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError, ProgrammingError
+
+    try:
+        with session.begin_nested():
+            rows = session.execute(
+                text(f"select player_id, {', '.join(ZONE_COLUMNS)} "
+                     "from analytics.player_zones where season = :season"),
+                {"season": season},
+            ).all()
+    except (ProgrammingError, OperationalError):
+        return None
+    return {row[0]: _with_spread(dict(zip(ZONE_COLUMNS, row[1:]))) for row in rows}
+
+
 def player_zones(session, season: str) -> dict[str, dict[str, float]]:
     """Répartition des actions de chaque joueur sur le terrain, cumulée sur la saison.
 
     Repère des grilles : l'équipe attaque vers x croissant ; y élevé = couloir gauche.
     """
+    from_marts = _zones_from_marts(session, season)
+    if from_marts is not None:
+        return from_marts
     from sqlalchemy import select
 
     from app.models import Match, MatchPayload
@@ -307,6 +344,16 @@ def build_dataset(session, season: str = DEFAULT_SEASON, before: str | None = No
             stats=curate(TEAM_THEMES, row.get("groups", [])),
             image_url=row.get("image_url"),
         )
+    # valeur de l'effectif : chaque joueur de l'effectif compte pour son club actuel
+    for info in roster.values():
+        club = clubs.get(info.get("current_team_id") or info.get("team_id") or "")
+        value = (info.get("profile") or {}).get("market_value_eur")
+        if club is None or not value:
+            continue
+        club.squad_value = (club.squad_value or 0) + value
+        if club.top_value is None or value > club.top_value["value"]:
+            club.top_value = {"id": info["id"], "name": info["name"], "value": value}
+
     keys = set(TEAM_SUMMARY) | {k for c in clubs.values() for k in c.stats}
     for tier in {c.tier for c in clubs.values()}:
         same_tier = [c for c in clubs.values() if c.tier == tier]
@@ -315,12 +362,29 @@ def build_dataset(session, season: str = DEFAULT_SEASON, before: str | None = No
             for cid, pct in _percentiles(values, key in LOWER_IS_BETTER).items():
                 clubs[cid].percentiles[key] = pct
 
-    return Dataset(season, players, clubs, time.time())
+    ratings: dict[tuple[str, str], dict] = {}
+    if before is None:  # un état passé des données n'a pas besoin des notes de match
+        from app.analysis.match_ratings import ratings_for
+
+        try:
+            ratings = ratings_for(session, season, {p.id: p.group for p in players.values()})
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("Match ratings failed")
+
+    return Dataset(season, players, clubs, time.time(), ratings)
 
 
 _lock = threading.Lock()
 _refreshing = threading.Lock()
+_reload_requested = threading.Event()
 _dataset: Dataset | None = None
+
+
+def reload_soon() -> None:
+    """Les tables dbt viennent d'être reconstruites : recalcul au prochain accès."""
+    _reload_requested.set()
 
 
 def _load() -> Dataset:
@@ -329,15 +393,12 @@ def _load() -> Dataset:
     url = get_database_url()
     initialize_schema(url)
     with get_session_factory(url)() as session:
-        dataset = build_dataset(session)
-    from app.analysis.snapshots import record_in_background
-
-    record_in_background(dataset)
-    return dataset
+        return build_dataset(session)
 
 
 def _refresh() -> None:
     global _dataset
+    _reload_requested.clear()
     try:
         fresh = _load()
         with _lock:
@@ -359,7 +420,7 @@ def get_dataset() -> Dataset:
         if _dataset is None:
             _dataset = _load()
             return _dataset
-        stale = time.time() - _dataset.loaded_at > RELOAD_SECONDS
+        stale = _reload_requested.is_set() or time.time() - _dataset.loaded_at > RELOAD_SECONDS
         current = _dataset
     if stale and _refreshing.acquire(blocking=False):
         threading.Thread(target=_refresh, name="dataset-refresh", daemon=True).start()

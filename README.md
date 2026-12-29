@@ -20,6 +20,11 @@ backend/app/
   clubs.py         current club of each player
   positions.py     positions inferred from lineups
   squads.py player_stats.py team_stats.py
+  transform.py     runs dbt when new match data has arrived
+backend/dbt/       dbt project: raw PitchAPI JSON -> analytics tables
+  models/staging/  JSON flattened into tables (one row per match, player, stat)
+  models/marts/    season aggregates read by the backend
+  tests/           data tests (uniqueness, plausible minutes, zone shares…)
 backend/tests/     unit tests
 frontend/src/
   App.tsx          shell and navigation
@@ -62,6 +67,27 @@ Invoke-RestMethod -Method Post "http://localhost:8000/api/enrichment/sync"
 
 Clubs are paired by shared players, then players by name within the club. A player who left is accepted only when BSD shows a transfer or a reserve team linked to that club. Ambiguous players are left empty; exceptions are listed in `PLAYER_ALIASES`. BSD raw data must not be redistributed.
 
+## Data pipeline (dbt)
+
+PitchAPI responses are stored as raw JSON in `match_payloads`. A dbt project
+(`backend/dbt`, dbt-core 1.12 + dbt-postgres) turns them into tables in the `analytics`
+schema: staging models flatten the JSON, marts hold the season aggregates of every
+player and club (sums, weights, minutes, appearances, pitch zones), and 13 data tests
+check them. The backend reads these tables instead of re-parsing every match: building
+the in-memory dataset takes about 15 s and 0.6 GB instead of about 85 s and 2.5 GB.
+
+The backend runs `dbt build` by itself once new match data has arrived and no import is
+running (checked every minute, see `app/transform.py`); each run is logged in
+`analytics.dbt_runs`. Without the tables (dbt never ran), the original Python
+computation is used. To run it by hand inside the backend container:
+
+```powershell
+docker compose --env-file backend/.env exec backend dbt build --project-dir dbt --profiles-dir dbt --vars '{"domestic_leagues": []}'
+```
+
+An empty `domestic_leagues` list keeps every competition; the backend passes the
+domestic leagues from `app/config.py`. `dbt docs generate` builds the documentation.
+
 ## Performance
 
 API responses are cached in memory, gzip-compressed and revalidated with an ETag. Any commit made by the backend invalidates them; restart the backend after editing the database by hand. The cache assumes a single uvicorn worker. Player pages read only the matches of the player's clubs. The ranking accepts `stats=goals,assists` to return only the listed statistics.
@@ -96,7 +122,7 @@ The player importer records a player only when the match payload contains positi
 
 Squads follow the current club given by BSD. A reserve team counts as the first team, and a match played after the last BSD import takes precedence. Players who left for an untracked club stay in the database but no longer appear in a squad. Without BSD data, the club of the last appearance is used.
 
-Select a player card to open the season statistics. `GET /api/players/{player_id}/season-stats?season=2026/2027` aggregates the stored player statistics and advanced analytics, including possession value, passing, carrying progression, creation, defending, and goalkeeping. Volume and distance metrics, including both sides of fractional statistics, are normalized to 90 minutes played; percentages, rates, and ratings remain averages. Minutes, matches, and starts remain season totals, with starts counted from confirmed lineups.
+Select a player card to open the season statistics. `GET /api/players/{player_id}/season-stats?season=2026/2027` aggregates the stored player statistics and advanced analytics, including possession value, passing, carrying progression, creation, defending, and goalkeeping. Volume and distance metrics, including both sides of fractional statistics, are normalized to 90 minutes played; percentages and rates remain averages. Provider match ratings are not used (PitchAPI removed them on 21 Dec 2026). Minutes, matches, and starts remain season totals, with starts counted from confirmed lineups.
 
 Start the import:
 
@@ -138,15 +164,23 @@ Check progress:
 Invoke-RestMethod "http://localhost:8000/api/players/top-5-leagues/profiles/sync/$($profileJob.job_id)"
 ```
 
+## FootIQ match rating
+
+The **FootIQ match rating** (out of 10) rates each league match on its own (`backend/app/analysis/match_ratings.py`): match stats per 90 minutes (defensive stats adjusted to that match's opponent possession), percentiles against every performance of the season at the **position held that day** (from the confirmed lineup; a substitute keeps his usual position unless he came on in another line) and in the same tier, then the weights of the position's key stats (`KEY_STATS` in `backend/app/analysis/catalog.py`). The gap to the position average becomes the rating: 6.5 is an average match, about 0.9 point per standard deviation, plus a bonus at every position for what decides a match (+0.8 per goal, +0.5 per assist); above 8 each extra point counts less, so 10 stays exceptional (floor 3). Short appearances weigh less and matches under 30 minutes are not rated. It replaces the provider rating, which PitchAPI removed on 21 Dec 2026. There is no season-level score: no player or club index and no average of the match ratings, as such a single number depends too much on subjective weights.
+
+## Matches tab
+
+`GET /api/analysis/matches?league=<key>` lists the played league matches (round read from the match summary), and `GET /api/analysis/matches/{match_id}` returns the match sheet built from the stored PitchAPI payloads (`backend/app/analysis/matches.py`): header, goals and cards (score recomputed after each goal; goals that did not change the score are dropped, and a sheet whose events miss a goal is flagged), lineups placed on the pitch, team stats, and each player's match stats with the same labels as the rest of the site plus his FootIQ match rating. In the frontend, `/matchs` lists matches by round, `/matchs/<id>?joueur=<id>` opens a match with a player's detail, and every row of a player's or club's season form links to its match.
+
 ## Match and statistics enrichment
 
 The match importer saves every fixture in the season, including upcoming fixtures. For finished matches it stores the raw PitchAPI responses for the match summary, team/player stats, advanced team/player analytics and network, shots, events, lineups, momentum, player stats by half, and heatmaps. Data is saved endpoint by endpoint; already-saved endpoints are skipped if a sync is restarted or run again.
 
-The player season-stats view aggregates player-level statistics and advanced analytics. Passing-network, shot, and event data remain available in the stored raw payloads. Player volume statistics and heatmap actions are normalized to 90 minutes played; percentages, rates, and ratings remain averages. It also displays a heatmap by pitch zone. Team-only metrics and momentum are not attributed to individual players; individual shot coordinates remain available in the stored raw match payloads rather than the summary view.
+The player season-stats view aggregates player-level statistics and advanced analytics. Passing-network, shot, and event data remain available in the stored raw payloads. Player volume statistics and heatmap actions are normalized to 90 minutes played; percentages and rates remain averages. It also displays a heatmap by pitch zone. Team-only metrics and momentum are not attributed to individual players; individual shot coordinates remain available in the stored raw match payloads rather than the summary view.
 
 Selecting a club displays its season record and stored team metrics. `GET /api/teams/{team_id}/season-stats?league_key=serie-a&season=2026/2027` returns matches, wins, draws, losses, points, goals for/against, and team-stat averages. Team volume metrics are expressed per 90-minute match (equivalent to per match for these league fixtures); percentages, rates, and other averages remain averages. `GET /api/teams/top-5-leagues/season-stats?season=2026/2027` returns those metrics for the clubs in all five leagues and powers the complete club ranking. Only full-match (`All`) statistics are aggregated; first-half and second-half values are not included. Momentum remains available only in the stored raw match payloads.
 
-`GET /api/players/top-5-leagues/ranking?season=2026/2027` aggregates player metrics over the whole season in all five leagues. Volume metrics are normalized using each player's recorded minutes (`value × 90 / minutes_played`); rates, percentages, ratings, and other averages remain averages. Each player appears once, under the current club and league described above; players who left the tracked clubs are excluded. The frontend filters by current league. Position labels come from confirmed lineups; the frontend displays them and supports filtering by multiple positions.
+`GET /api/players/top-5-leagues/ranking?season=2026/2027` aggregates player metrics over the whole season in all five leagues. Volume metrics are normalized using each player's recorded minutes (`value × 90 / minutes_played`); rates, percentages, and other averages remain averages. Each player appears once, under the current club and league described above; players who left the tracked clubs are excluded. The frontend filters by current league. Position labels come from confirmed lineups; the frontend displays them and supports filtering by multiple positions.
 
 The initial import is large: at the current schedule it may make several thousand API requests and take a long time. Requests are serialized and paced to avoid the PitchAPI burst limit; rate-limit responses and temporary connection errors are retried with backoff. Start it with:
 

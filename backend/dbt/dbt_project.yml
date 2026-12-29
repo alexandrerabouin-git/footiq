@@ -1,0 +1,35 @@
+# Transformations SQL de FootIQ : les réponses brutes de PitchAPI (JSON stockés dans
+# match_payloads) deviennent des tables propres, puis des agrégats de saison que le
+# backend charge directement. Lancé par le backend dès que de nouvelles données sont
+# arrivées et qu'aucune synchronisation n'est en cours (voir app/transform.py).
+name: footiq
+version: "1.0.0"
+config-version: 2
+profile: footiq
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Championnats nationaux suivis : passés par le backend depuis app/config.py
+  # (une seule source de vérité). Valeur par défaut pour lancer dbt à la main.
+  domestic_leagues: []
+
+models:
+  footiq:
+    +schema: analytics
+    # statistiques à jour tout de suite : sinon PostgreSQL choisit de mauvais plans
+    # sur les tables qui viennent d'être recréées
+    +post-hook: "analyze {{ this }}"
+    staging:
+      +materialized: table
+    marts:
+      +materialized: table
+
+data_tests:
+  footiq:
+    # Un test en échec est signalé dans les journaux sans bloquer les pages : les
+    # données restent celles de PitchAPI, le test sert d'alerte.
+    +severity: warn

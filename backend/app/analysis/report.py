@@ -8,9 +8,9 @@ import math
 from functools import lru_cache
 from statistics import mean
 
-from sqlalchemy import or_, select
 
 from app.analysis.catalog import (
+    TEAM_NEUTRAL,
     LOWER_IS_BETTER,
     MIN_PLAYING_TIME,
     PLAYER_THEMES,
@@ -23,7 +23,6 @@ from app.analysis.catalog import (
 )
 from app.analysis.data import Club, Dataset, Player, club_value, get_dataset
 from app.analysis.similarity import similar_players
-from app.analysis.snapshots import index_with_change, player_index
 from app.analysis.meanings import CLUB_MEANING, MEANING
 from app.analysis.reading import club_reading, level
 from app.analysis.roles import role_of, roles_of
@@ -47,10 +46,7 @@ POSITION_THEMES = {
 }
 # Stats de volume ou de contexte : affichées, mais ni « force » ni « faiblesse »
 PLAYER_NEUTRAL = {"take_ons", "was_fouled", "big_chance_missed_title", "minutes_played",
-                  "expected_goals_on_target_faced", "rating_title"}
-TEAM_NEUTRAL = {"direct_speed", "direct_attacks", "buildup_attacks", "passes_per_sequence",
-                "matchstats.headers.tackles", "interceptions", "keeper_saves", "yellow_cards",
-                "red_cards", "dispossessed"}
+                  "expected_goals_on_target_faced"}
 
 # Stats hors du cœur du poste : un bonus quand elles sont élevées, jamais une faiblesse
 # (un attaquant n'est pas jugé sur ses dégagements, ni un défenseur central sur ses tirs).
@@ -429,7 +425,6 @@ def _player_highlights(ds: Dataset, p: Player, season: dict) -> dict:
     de ligue (les clés `top5_rank` désignent le rang dans ce niveau)."""
     everyone = [o for o in ds.players.values() if o.tier == p.tier]
     teammates = [o for o in everyone if o.team_id and o.team_id == p.team_id]
-    peers = [o for o in everyone if o.in_cohort and o.group == p.group]
 
     def total(o: Player, key: str):
         return (o.stats.get(key) or {}).get("season_total")
@@ -448,10 +443,6 @@ def _player_highlights(ds: Dataset, p: Player, season: dict) -> dict:
     goals = total(p, "goals")
     if club and club.summary.get("goals_for") and goals is not None:
         out["goal_share"] = round(goals / club.summary["goals_for"] * 100)
-    rating = (p.stats.get("rating_title") or {}).get("value")
-    ratings = [r for o in peers if (r := (o.stats.get("rating_title") or {}).get("value")) is not None]
-    if rating is not None and ratings:
-        out["rating"] = {"group_rank": _rank(ratings, rating), "group_size": len(ratings)}
     if p.market_value_eur:
         values = [o.market_value_eur for o in everyone if o.market_value_eur]  # même niveau
         group_values = [o.market_value_eur for o in everyone if o.market_value_eur and o.group == p.group]
@@ -463,7 +454,7 @@ def _player_highlights(ds: Dataset, p: Player, season: dict) -> dict:
 
 
 def player_card(player_id: str) -> dict | None:
-    """Carte compacte d'un joueur : identité, rôle, indice de niveau et trois points forts."""
+    """Carte compacte d'un joueur : identité, rôle et trois points forts."""
     p = get_dataset().players.get(player_id)
     if p is None:
         return None
@@ -471,13 +462,12 @@ def player_card(player_id: str) -> dict | None:
     top = sorted(((k, v) for k, v in p.percentiles.items() if k in PLAYER_LABELS
                   and k not in PLAYER_NEUTRAL and k in dict(key_stats(p.group))),
                  key=lambda kv: -kv[1])[:3]
-    index = player_index(p)
     return {"id": p.id, "name": p.name, "image_url": p.image_url, "team": p.team,
             "team_id": p.team_id, "team_image_url": p.team_image_url, "league": p.league,
             "tier": p.tier, "position_detail": p.position_detail or p.position, "age": p.age,
             "market_value_eur": p.market_value_eur, "contract_until": p.contract_until,
             "playing_time_pct": p.playing_time_pct, "minutes": p.minutes,
-            "role": role.name if role else None, "index": round(index) if index is not None else None,
+            "role": role.name if role else None,
             "top": [{"key": k, "label": PLAYER_LABELS.get(k, k), "percentile": round(v)} for k, v in top]}
 
 
@@ -573,10 +563,8 @@ def _player_report(player_id: str, _stamp: float) -> dict | None:
         "minutes": p.minutes, "matches": p.matches, "starts": starts,
         "playing_time_pct": p.playing_time_pct, "in_cohort": p.in_cohort,
         "cohort_size": cohort_size, "cohort_label": cohort_label,
-        **index_with_change(p),
         "goals": season.get("goals_total"), "assists": season.get("assists_total"),
         "highlights": _player_highlights(ds, p, season),
-        "average_rating": season.get("average_rating"),
         "level": None,
         "key_stats": key_rows,
         "context": {"team_possession": round(p.team_possession, 1) if p.team_possession else None,
@@ -645,7 +633,6 @@ def _key_stats_table(_stamp: float, tier: str) -> dict:
             sizes[group] = sizes.get(group, 0) + 1
         players[p.id] = {
             "group": group,
-            "index": None if (score := player_index(p)) is None else round(score),
             "stats": {k: [None if p.stats[k]["value"] is None else round(p.stats[k]["value"], 3),
                           _round(p.percentiles.get(k))]
                       for k in every_key if k in p.stats},
@@ -685,7 +672,6 @@ def _club_report(team_id: str, _stamp: float) -> dict | None:
                                          -o.summary["goals_for"]))
     rank = next(i for i, o in enumerate(league_clubs, 1) if o.id == c.id)
     lecture = club_reading(c.percentiles, TEAM_LABELS, TEAM_PIZZA)
-    overall = lecture.get("niveau_global_profil_cle") or {}
 
     theme_order = ["attack", "creation", "possession", "territory", "defence"]
     themes = _themes(c.percentiles, theme_order, TEAM_THEMES, TEAM_NEUTRAL, lambda k: _club_stat(c, k))
@@ -768,6 +754,13 @@ def _club_report(team_id: str, _stamp: float) -> dict | None:
             "defence_top5_rank": _rank([o.summary["goals_against"] for o in ds.clubs.values()
                                         if o.tier == c.tier],
                                        s["goals_against"], lower_is_better=True),
+            "squad_value": c.squad_value,
+            "squad_value_league_rank": _rank([o.squad_value or 0 for o in league_clubs],
+                                             c.squad_value) if c.squad_value else None,
+            "squad_value_top5_rank": _rank([o.squad_value or 0 for o in ds.clubs.values()
+                                            if o.tier == c.tier],
+                                           c.squad_value) if c.squad_value else None,
+            "top_value": c.top_value,
         },
         "archetypes": [{"name": a["profil"], "why": a["explication"]} for a in lecture.get("profils_de_jeu", [])],
         "style": style,

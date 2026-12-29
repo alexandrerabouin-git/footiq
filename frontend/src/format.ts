@@ -1,5 +1,6 @@
 import type { SeasonStat, StatUnit } from './stats'
 import type { TeamRankingFeature } from './types'
+import { formatEuros } from './profile'
 
 export function initials(name: string) {
   return name
@@ -30,7 +31,7 @@ export type ValueMode = 'per_90' | 'season'
 function unitSuffix(unit: StatUnit | undefined, mode: ValueMode, per: string) {
   if (unit === 'percent') return ' (%)'
   if (unit === 'average') return ' (moyenne)'
-  if (unit === 'total') return ''
+  if (unit === 'total' || unit === 'money') return ''
   return mode === 'season' ? ', total saison' : ` ${per}`
 }
 
@@ -53,6 +54,7 @@ export function formatTeamPer90(value: number, matches: number) {
 }
 
 export function formatRankingValue(value: number, feature: TeamRankingFeature) {
+  if (feature.unit === 'money') return formatEuros(value)
   const formatted = formatNumber(value, feature.unit === 'percent' ? 1 : 2)
   return feature.unit === 'percent' ? `${formatted} %` : formatted
 }

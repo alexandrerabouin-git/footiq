@@ -217,18 +217,10 @@ function ResultCard({
           </div>
         )}
       </div>
-      {(r.role || r.index !== null) && (
+      {r.role && (
         <p className="scout-role">
-          {r.role && <strong>{r.role}</strong>}
+          <strong>{r.role}</strong>
           {r.second_role && <span> · puis {r.second_role}</span>}
-          {r.index !== null && (
-            <span
-              className="scout-index"
-              title="Indice FootIQ : moyenne pondérée des centiles sur les stats clés du poste"
-            >
-              indice <b>{r.index}</b>
-            </span>
-          )}
         </p>
       )}
       {facts.length > 0 && <p className="scout-facts">{facts.join(' · ')}</p>}

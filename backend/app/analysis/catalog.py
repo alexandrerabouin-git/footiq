@@ -20,8 +20,7 @@ def _s(key: str, label: str, source: str | None = None, unit: str | None = None)
 
 
 PLAYER_THEMES: dict[str, tuple[str, list[StatDef]]] = {
-    "general": ("Général", [_s("rating_title", "Note moyenne", unit="average"),
-                            _s("minutes_played", "Minutes jouées", unit="total")]),
+    "general": ("Général", [_s("minutes_played", "Minutes jouées", unit="total")]),
     "finishing": ("Finition", [
         _s("goals", "Buts"),
         _s("expected_goals", "xG"),
@@ -195,52 +194,52 @@ GROUP_PLURAL = {
 }
 
 
-# Stats clés de chaque groupe de poste, avec leur poids dans la note globale.
-# La note moyenne de match (fournisseur) compte pour chaque poste.
+# Stats clés de chaque groupe de poste, avec leur poids (comparaisons et note de match).
+# (La note de match du fournisseur n'est plus utilisée : PitchAPI l'a retirée le 21/12/2026.)
 KEY_STATS: dict[str, list[tuple[str, float]]] = {
     "Gardien": [
-        ("rating_title", 2), ("goals_prevented", 3), ("saves", 1), ("keeper_high_claim", 1),
+        ("goals_prevented", 3), ("saves", 1), ("keeper_high_claim", 1),
         ("sweeper_actions", 0.5), ("distribution_accuracy", 1), ("pass_accuracy", 0.5),
         ("long_balls_accurate", 0.5),
     ],
     "Défenseur central": [
-        ("rating_title", 2), ("interceptions", 1.5), ("matchstats.headers.tackles", 1),
+        ("interceptions", 1.5), ("matchstats.headers.tackles", 1),
         ("ground_duels_won", 1.5), ("aerials_won", 1.5), ("clearances", 1), ("shot_blocks", 0.5),
         ("dribbled_past", 1), ("pass_accuracy", 1), ("progressive_passes", 1),
         ("long_balls_accurate", 0.5),
     ],
     "Latéral": [
-        ("rating_title", 2), ("matchstats.headers.tackles", 1), ("interceptions", 1),
+        ("matchstats.headers.tackles", 1), ("interceptions", 1),
         ("dribbled_past", 1), ("ground_duels_won", 1), ("recoveries", 0.5),
         ("progressive_carries", 1), ("progressive_passes", 1), ("accurate_crosses", 1),
         ("expected_assists", 1.5), ("key_passes", 1), ("passes_into_final_third", 0.5),
     ],
     "Milieu central": [
-        ("rating_title", 2), ("progressive_passes", 1.5), ("passes_into_final_third", 1),
+        ("progressive_passes", 1.5), ("passes_into_final_third", 1),
         ("pass_accuracy", 1), ("xg_buildup", 1), ("key_passes", 1), ("progressive_carries", 1),
         ("xt_total", 1), ("recoveries", 1), ("interceptions", 1),
         ("matchstats.headers.tackles", 1), ("ground_duels_won", 1),
     ],
     "Milieu offensif": [
-        ("rating_title", 2), ("xg_and_xa", 1.5), ("expected_assists", 1.5), ("key_passes", 1.5),
+        ("xg_and_xa", 1.5), ("expected_assists", 1.5), ("key_passes", 1.5),
         ("sca", 1), ("gca", 1), ("goals", 1), ("passes_into_box", 1), ("take_ons_won", 1),
         ("progressive_carries", 1), ("xt_total", 1),
     ],
     "Ailier": [
-        ("rating_title", 2), ("goals", 1.5), ("expected_goals_non_penalty", 1.5),
+        ("goals", 1.5), ("expected_goals_non_penalty", 1.5),
         ("expected_assists", 1.5), ("key_passes", 1), ("sca", 1), ("take_ons_won", 1.5),
         ("progressive_carries", 1), ("carries_into_box", 1), ("xt_total", 1),
         ("accurate_crosses", 0.5),
     ],
     "Avant-centre": [
-        ("rating_title", 2), ("goals", 2), ("expected_goals_non_penalty", 2), ("ShotsOnTarget", 1),
+        ("goals", 2), ("expected_goals_non_penalty", 2), ("ShotsOnTarget", 1),
         ("touches_opp_box", 1), ("expected_assists", 1), ("key_passes", 0.5), ("sca", 0.5),
         ("aerials_won", 1), ("take_ons_won", 0.5), ("xt_total", 1),
     ],
 }
-# Poste précis inconnu : stats clés du grand poste, poids égaux, plus la note moyenne
+# Poste précis inconnu : stats clés du grand poste, poids égaux
 for _category in ("Défenseur", "Milieu", "Attaquant"):
-    KEY_STATS[_category] = [("rating_title", 2)] + [(k, 1.0) for k in PLAYER_PIZZA[_category]]
+    KEY_STATS[_category] = [(k, 1.0) for k in PLAYER_PIZZA[_category]]
 
 # Stats défensives ajustées à la possession : une équipe qui a souvent le ballon laisse peu
 # d'occasions de défendre. Valeur ramenée à ce qu'elle serait avec 50 % de possession adverse.
@@ -288,3 +287,9 @@ def stat_catalog() -> dict:
         "joueurs": flat(PLAYER_THEMES),
         "clubs": {"Bilan de saison": TEAM_SUMMARY, **flat(TEAM_THEMES)},
     }
+
+
+# Stats de club qui décrivent un style plutôt qu'un niveau : ni forces ni faiblesses.
+TEAM_NEUTRAL = {"direct_speed", "direct_attacks", "buildup_attacks", "passes_per_sequence",
+                "matchstats.headers.tackles", "interceptions", "keeper_saves", "yellow_cards",
+                "red_cards", "dispossessed"}

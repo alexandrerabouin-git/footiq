@@ -47,9 +47,11 @@ export function age(birth: string) {
 }
 
 export function formatEuros(value: number) {
+  if (value >= 1_000_000_000)
+    return `${(value / 1_000_000_000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} Md€`
   return value >= 1_000_000
-    ? `${(value / 1_000_000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M€`
-    : `${Math.round(value / 1000).toLocaleString('fr-FR')} k€`
+    ? `${(value / 1_000_000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M€`
+    : `${Math.round(value / 1000).toLocaleString('fr-FR')} k€`
 }
 
 const FEET = { left: 'Gauche', right: 'Droit', both: 'Les deux' }
@@ -72,7 +74,10 @@ export function profileRows(profile: PlayerProfile): [string, string][] {
     ['Numéro', shirt_number === null ? null : String(shirt_number)],
     ['Club actuel', profile.club_name],
     ['Fin de contrat', contract],
-    ['Valeur marchande', market_value_eur === null ? null : formatEuros(market_value_eur)],
+    [
+      'Valeur marchande',
+      market_value_eur === null ? null : formatEuros(market_value_eur),
+    ],
   ]
   return rows.filter((row): row is [string, string] => Boolean(row[1]))
 }

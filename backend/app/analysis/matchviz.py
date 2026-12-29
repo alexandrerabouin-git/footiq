@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from sqlalchemy import or_, select
 
+from app.analysis.catalog import GROUP_PLURAL
 from app.analysis.data import get_dataset
 from app.appearances import get_latest_player_appearances, has_player_activity
 from app.config import DOMESTIC_LEAGUES
@@ -15,7 +16,6 @@ from app.models import Match, MatchPayload, Team, TeamPlayer
 
 FORM_KEYS = {
     "minutes_played": "minutes",
-    "rating_title": "rating",
     "expected_goals": "xg",
     "expected_assists": "xa",
     "goals": "goals",
@@ -73,6 +73,16 @@ def _shot_outcome(shot: dict) -> str:
     return "on_target" if shot.get("is_on_target") else "off_target"
 
 
+def _rating(match_id: str, player_id: str) -> dict:
+    """Note FootIQ du match (None sous 30 minutes), joueurs de référence et poste tenu."""
+    r = get_dataset().match_ratings.get((match_id, player_id)) or {}
+    group = r.get("group")
+    plural = {**GROUP_PLURAL, "Défenseur": "défenseurs", "Milieu": "milieux", "Attaquant": "attaquants"}
+    return {"rating": r.get("rating"),
+            "rating_role": plural.get(group, group.lower()) if group else None,
+            "position": r.get("position")}
+
+
 def player_season_detail(player_id: str) -> dict | None:
     """Forme match par match et carte des tirs du joueur."""
     ds = get_dataset()
@@ -109,9 +119,10 @@ def _player_season_detail(player_id: str, _stamp: float) -> dict:
                     "score": f"{scored}-{conceded}" if scored is not None else None,
                     "result": None if scored is None or conceded is None
                     else "W" if scored > conceded else "D" if scored == conceded else "L",
-                    # une stat absente un jour de match vaut 0 (aucun tir : 0 xG), sauf la note
-                    **{name: stats.get(key, None if key == "rating_title" else 0.0)
-                       for key, name in FORM_KEYS.items()},
+                    # une stat absente un jour de match vaut 0 (aucun tir : 0 xG)
+                    **{name: stats.get(key, 0.0) for key, name in FORM_KEYS.items()},
+                    # note FootIQ du match (None sous 30 minutes) et poste tenu ce jour-là
+                    **_rating(match.id, player_id),
                 })
             elif endpoint == "shots" and isinstance(data, dict):
                 for period in data.get("periods") or []:
@@ -195,5 +206,65 @@ def _club_network(team_id: str, _stamp: float) -> dict:
                      for (a, b), total in edges.items() if a in ids and b in ids]
         out_edges.sort(key=lambda e: -e["passes"])
         return {"matches": matches, "nodes": out_nodes, "edges": out_edges[:30]}
+
+    return _read(build)
+
+
+def club_season_form(team_id: str) -> dict | None:
+    """Matchs de championnat du club, du premier au dernier : score, résultat, xG."""
+    ds = get_dataset()
+    if team_id not in ds.clubs:
+        return None
+    return _club_season_form(team_id, ds.loaded_at)
+
+
+@lru_cache(maxsize=128)
+def _club_season_form(team_id: str, _stamp: float) -> dict:
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError, ProgrammingError
+
+    ds = get_dataset()
+    club = ds.clubs[team_id]
+
+    def build(session):
+        matches = session.scalars(
+            select(Match)
+            .where(Match.season == ds.season, Match.status == "finished",
+                   Match.league_key == club.league_key,
+                   or_(Match.home_team_id == team_id, Match.away_team_id == team_id))
+            .order_by(Match.match_date, Match.time_utc, Match.id)
+        ).all()
+        if not matches:
+            return {"form": []}
+        teams = {t.id: t for t in session.scalars(select(Team).where(Team.id.in_(
+            {m.home_team_id for m in matches} | {m.away_team_id for m in matches})))}
+        xg: dict[tuple[str, str], float] = {}
+        try:
+            with session.begin_nested():
+                for match_id, side_team, value in session.execute(
+                    text("select match_id, team_id, value from analytics.stg_team_stat_values "
+                         "where group_key = 'team_match_expected_goals' "
+                         "and stat_key = 'expected_goals' and match_id = any(:ids)"),
+                    {"ids": [m.id for m in matches]},
+                ):
+                    xg[(match_id, side_team)] = value
+        except (ProgrammingError, OperationalError):
+            pass  # sans tables dbt : la forme reste lisible, sans xG
+        form = []
+        for m in matches:
+            home = m.home_team_id == team_id
+            opponent_id = m.away_team_id if home else m.home_team_id
+            opponent = teams.get(opponent_id)
+            scored, conceded = (m.score_home, m.score_away) if home else (m.score_away, m.score_home)
+            result = (None if scored is None or conceded is None
+                      else "W" if scored > conceded else "D" if scored == conceded else "L")
+            form.append({
+                "match_id": m.id, "date": m.match_date, "home": home,
+                "opponent": opponent.name if opponent else None,
+                "opponent_image_url": opponent.image_url if opponent else None,
+                "scored": scored, "conceded": conceded, "result": result,
+                "xg_for": xg.get((m.id, team_id)), "xg_against": xg.get((m.id, opponent_id)),
+            })
+        return {"form": form}
 
     return _read(build)

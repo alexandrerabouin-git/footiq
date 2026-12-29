@@ -7,6 +7,7 @@ import { TIERS, type Tier } from './tiers'
  *   /joueurs/portrait/<id>?niveau=d2    portrait d'un joueur (niveau omis pour le top 5)
  *   /joueurs/comparer · /joueurs/classement · /joueurs/graphiques
  *   /clubs/…                            mêmes vues pour les clubs
+ *   /matchs · /matchs/<id>?joueur=<id> liste des matchs, fiche d'un match (joueur ouvert)
  *   /scouting · /assistant
  */
 export type Route = {
@@ -22,6 +23,8 @@ export type Route = {
   watchlist?: boolean
   /** Vue Comparer : joueurs ou clubs comparés (le premier est la référence). */
   compare?: string[]
+  /** Fiche d'un match : joueur dont le détail est ouvert. */
+  player?: string
 }
 
 export const LEGAL_PATH = '/mentions-legales'
@@ -31,6 +34,7 @@ const SECTION_SLUGS: Record<AppSection, string> = {
   home: '',
   'player-stats': 'joueurs',
   'club-stats': 'clubs',
+  matches: 'matchs',
   scouting: 'scouting',
   assistant: 'assistant',
 }
@@ -65,6 +69,11 @@ export function parseRoute(location: { pathname: string; search: string }): Rout
   const view = (hasViews(section) && viewOfSlug(viewSlug)) || 'portrait'
   const niveau = new URLSearchParams(location.search).get('niveau')
   const tier = TIERS.find((item) => item.key === niveau)?.key ?? 'top5'
+  const params = new URLSearchParams(location.search)
+  if (section === 'matches') {
+    const player = (viewSlug && params.get('joueur')) || undefined
+    return { section, view: 'portrait', tier, id: viewSlug || undefined, player }
+  }
   const id = hasViews(section) && view === 'portrait' && rawId ? rawId : undefined
   const notFound =
     known === undefined || (hasViews(section) && !!viewSlug && !viewOfSlug(viewSlug))
@@ -82,6 +91,11 @@ export function routeUrl(route: Route): string {
     parts.push(VIEW_SLUGS[route.view])
     if (route.view === 'portrait' && route.id) parts.push(encodeURIComponent(route.id))
   }
+  if (route.section === 'matches' && route.id) {
+    // fiche d'un match : valable quel que soit le niveau choisi
+    const query = route.player ? `?joueur=${encodeURIComponent(route.player)}` : ''
+    return `/matchs/${encodeURIComponent(route.id)}${query}`
+  }
   const path = '/' + parts.filter(Boolean).join('/')
   // Le niveau ne concerne que l'accueil, les joueurs et les clubs.
   const tiered = route.section !== 'scouting' && route.section !== 'assistant'
@@ -93,3 +107,36 @@ export function routeUrl(route: Route): string {
   const search = query.toString().replace(/%2C/g, ',')
   return search ? `${path}?${search}` : path
 }
+
+/** Change de page depuis un lien interne, sans recharger : l'application relit l'adresse. */
+export function navigate(url: string) {
+  window.history.pushState(null, '', url)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+/** Lien interne : clic simple géré par l'application, Ctrl/Cmd+clic ouvre un onglet. */
+export function onInternalLink(
+  event: {
+    preventDefault(): void
+    button: number
+    ctrlKey: boolean
+    metaKey: boolean
+    shiftKey: boolean
+    altKey: boolean
+  },
+  url: string,
+) {
+  if (
+    event.button !== 0 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return
+  event.preventDefault()
+  navigate(url)
+}
+
+export const matchUrl = (id: string, player?: string) =>
+  `/matchs/${encodeURIComponent(id)}${player ? `?joueur=${encodeURIComponent(player)}` : ''}`

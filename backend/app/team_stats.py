@@ -1,6 +1,7 @@
 import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.labels import strip_per_match_suffix
@@ -292,9 +293,80 @@ def get_top_5_team_season_stats(
         )
         .order_by(LeagueTeam.league_key, LeagueTeam.team_id)
     ).all()
+    if before is None:
+        teams = _teams_from_marts(session, team_links, season)
+        if teams is not None:
+            return {"season": season, "teams": teams}
     teams = []
     for league_key, team_id in team_links:
         stats = get_team_season_stats(session, team_id, league_key, season, before)
         if stats is not None:
             teams.append(stats)
     return {"season": season, "teams": teams}
+
+
+SUMMARY_FIELDS = ("matches_played", "matches_with_scores", "wins", "draws", "losses",
+                  "goals_for", "goals_against")
+
+
+def _teams_from_marts(session: Session, team_links, season: str) -> list[dict] | None:
+    """Same output as get_team_season_stats for every club, from the dbt tables
+    (schema « analytics »). None when dbt never ran."""
+    try:
+        with session.begin_nested():
+            summaries = {
+                (row.league_key, row.team_id): row
+                for row in session.execute(
+                    text("select * from analytics.team_season where season = :season"),
+                    {"season": season},
+                )
+            }
+            stat_rows = session.execute(
+                text(
+                    "select league_key, team_id, group_key, group_label, stat_key, label, "
+                    "value_sum, value_count, pct_sum, pct_count "
+                    "from analytics.team_season_stats where season = :season "
+                    "order by league_key, team_id, group_order, stat_order"
+                ),
+                {"season": season},
+            ).all()
+    except (ProgrammingError, OperationalError):
+        return None
+    groups_by_team: dict[tuple, dict] = {}
+    for (league_key, team_id, group_key, group_label, stat_key, label,
+         value_sum, value_count, pct_sum, pct_count) in stat_rows:
+        group = groups_by_team.setdefault((league_key, team_id), {}).setdefault(
+            group_key, {"key": group_key, "label": group_label, "stats": []}
+        )
+        group["stats"].append({
+            "key": stat_key,
+            "label": label,
+            "aggregation": "average",
+            "value": round(value_sum / value_count, 2),
+            "total": None,
+            "season_total": round(value_sum, 2),
+            "percentage": round(pct_sum / pct_count, 2) if pct_count else None,
+        })
+    team_ids = {team_id for _, team_id in team_links}
+    teams_by_id = {
+        team.id: team
+        for team in session.scalars(select(Team).where(Team.id.in_(team_ids))).all()
+    } if team_ids else {}
+    teams = []
+    for league_key, team_id in team_links:
+        team = teams_by_id.get(team_id)
+        if team is None:
+            continue
+        summary = summaries.get((league_key, team_id))
+        values = {f: int(getattr(summary, f)) if summary else 0 for f in SUMMARY_FIELDS}
+        teams.append({
+            "team_id": team_id,
+            "team_name": team.name,
+            "image_url": team.image_url,
+            "league_key": league_key,
+            "season": season,
+            **values,
+            "points": values["wins"] * 3 + values["draws"],
+            "groups": list(groups_by_team.get((league_key, team_id), {}).values()),
+        })
+    return teams

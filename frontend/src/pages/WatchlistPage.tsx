@@ -39,8 +39,7 @@ export function WatchlistPage({
           <h1 id="watchlist-title">Ma liste de suivi</h1>
           <p className="heading-copy">
             Les joueurs que tu as épinglés depuis le scouting ou leur fiche, avec leur
-            rôle, leur indice de niveau et leurs points forts. Aucun compte : la liste
-            reste sur cet appareil.
+            rôle et leurs points forts. Aucun compte : la liste reste sur cet appareil.
           </p>
         </div>
         {watch.ids.length > 0 && (
@@ -115,15 +114,6 @@ export function WatchlistPage({
                         {card.league}
                       </small>
                     </div>
-                    {card.index !== null && (
-                      <div
-                        className="watch-index"
-                        title="Indice : moyenne pondérée des centiles sur les stats clés du poste"
-                      >
-                        <strong>{card.index}</strong>
-                        <small>indice</small>
-                      </div>
-                    )}
                   </div>
                   {card.role && (
                     <p className="scout-role">

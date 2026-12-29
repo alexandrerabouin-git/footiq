@@ -1,4 +1,5 @@
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.appearances import get_latest_player_appearances, has_player_activity
@@ -6,6 +7,9 @@ from app.clubs import get_current_clubs
 from app.labels import strip_per_match_suffix
 from app.config import CUP_LEAGUES
 from app.models import Match, MatchPayload, Player, Team, TeamPlayer
+
+# Stats ignorées : la note de match, retirée par PitchAPI le 21/12/2026 (données jugées peu fiables)
+DROPPED_STATS = frozenset({"rating_title"})
 
 
 def get_player_season_stats(
@@ -58,7 +62,6 @@ def get_player_season_stats(
     heatmap_match_ids: set[str] = set()
     heatmap_grid: dict[str, object] | None = None
     average_stat_keys = {
-        "rating_title",
         "pass_accuracy",
         "claim_rate",
         "launch_pct",
@@ -156,7 +159,11 @@ def get_player_season_stats(
                         continue
                     stat_key = item.get("key")
                     details = item.get("stat")
-                    if not isinstance(stat_key, str) or not isinstance(details, dict):
+                    if (
+                        stat_key in DROPPED_STATS
+                        or not isinstance(stat_key, str)
+                        or not isinstance(details, dict)
+                    ):
                         continue
                     value = details.get("value")
                     total = details.get("total")
@@ -439,7 +446,6 @@ def get_player_season_stats(
         "assists_total": primary_totals.get(
             "assists", advanced_totals.get("assists", 0)
         ),
-        "average_rating": primary_metric_values.get("rating_title"),
         "groups": groups,
         "heatmap": heatmap,
     }
@@ -460,16 +466,124 @@ def tier_playing_time(appearance: dict, tier_minutes: float) -> dict:
     return {"minutes_played": minutes, "playing_time_pct": pct}
 
 
+MARTS_QUERY = text(
+    """
+    with stats as (
+        select player_id, group_key, stat_key,
+               min(first_key) as first_key, min(first_text) as first_text,
+               sum(value_sum) as value_sum, sum(total_sum) as total_sum,
+               sum(weight_sum) as weight_sum
+        from analytics.player_season_stats
+        where season = :season and league_key = any(:leagues)
+        group by 1, 2, 3
+    ),
+    groups as (
+        select player_id, group_key,
+               min(group_first_key) as first_key, min(group_first_text) as first_text
+        from analytics.player_season_stats
+        where season = :season and league_key = any(:leagues)
+        group by 1, 2
+    ),
+    group_stats as (
+        select s.player_id, s.group_key, g.first_key as group_key_order,
+               split_part(g.first_text, chr(1), 2) as group_label,
+               jsonb_agg(jsonb_build_array(
+                   s.stat_key, split_part(s.first_text, chr(1), 3),
+                   split_part(s.first_text, chr(1), 2),
+                   s.value_sum, s.total_sum, s.weight_sum) order by s.first_key) as stats
+        from stats s
+        join groups g using (player_id, group_key)
+        group by 1, 2, 3, 4
+    ),
+    by_player as (
+        select player_id,
+               jsonb_agg(jsonb_build_array(group_key, group_label, stats)
+                         order by group_key_order) as groups
+        from group_stats
+        group by 1
+    ),
+    seasons as (
+        select player_id, sum(appearances)::int as appearances,
+               sum(total_minutes)::float8 as total_minutes
+        from analytics.player_season
+        where season = :season and league_key = any(:leagues)
+        group by 1
+    ),
+    latest as (
+        select distinct on (player_id) player_id, league_key, latest_team_id
+        from analytics.player_season
+        where season = :season and league_key = any(:leagues)
+        order by player_id, latest_seq desc
+    )
+    select s.player_id, s.appearances, s.total_minutes, l.league_key, l.latest_team_id,
+           coalesce(b.groups, '[]'::jsonb) as groups
+    from seasons s
+    join latest l using (player_id)
+    left join by_player b using (player_id)
+    where s.appearances > 0
+    """
+)
+
+
+def _player_data_from_marts(
+    session: Session, league_keys: list[str], season: str
+) -> dict[str, dict] | None:
+    """Season aggregates computed by dbt (schema « analytics »), limited to ``league_keys``,
+    in the shape built by the legacy loop below. None when the tables do not exist yet."""
+    try:
+        with session.begin_nested():
+            rows = session.execute(
+                MARTS_QUERY, {"season": season, "leagues": list(league_keys)}
+            ).all()
+    except (ProgrammingError, OperationalError):
+        return None
+    player_data: dict[str, dict] = {}
+    for player_id, appearances, minutes, league_key, team_id, groups in rows:
+        player_data[player_id] = {
+            "appearances": appearances,
+            "total_minutes": float(minutes),
+            "latest": (None, {"league_key": league_key, "team_id": team_id}),
+            "groups": {
+                group_key: {
+                    "label": group_label,
+                    "stats": {
+                        key: {"key": key, "label": label, "aggregation": aggregation,
+                              "sum": value_sum, "total": total_sum, "count": weight_sum}
+                        for key, label, aggregation, value_sum, total_sum, weight_sum in stats
+                    },
+                }
+                for group_key, group_label, stats in groups
+            },
+        }
+    return player_data
+
+
 def get_top_5_player_season_stats(
     session: Session,
     league_keys: list[str],
     season: str,
     stat_keys: frozenset[str] | None = None,
     before: str | None = None,
+    use_marts: bool = True,
 ) -> dict:
     """Season stats of every player, limited to ``stat_keys`` when given.
 
-    ``before`` (YYYY-MM-DD) keeps only earlier matches (past state, for « Qui monte »)."""
+    Reads the dbt tables (fast, light) when they exist. ``before`` (YYYY-MM-DD) keeps only
+    earlier matches (past state of the data): computed from the raw payloads."""
+    if use_marts and before is None:
+        player_data = _player_data_from_marts(session, league_keys, season)
+        if player_data is not None:
+            return _season_output(session, season, stat_keys, player_data)
+    return _season_output(
+        session, season, stat_keys,
+        _player_data_from_payloads(session, league_keys, season, before),
+    )
+
+
+def _player_data_from_payloads(
+    session: Session, league_keys: list[str], season: str, before: str | None
+) -> dict[str, dict]:
+    """Legacy computation from the raw JSON payloads (kept for ``before``)."""
     match_rows = session.execute(
         select(
             Match.id,
@@ -492,7 +606,6 @@ def get_top_5_player_season_stats(
     ).all()
     player_data: dict[str, dict] = {}
     average_stat_keys = {
-        "rating_title",
         "pass_accuracy",
         "claim_rate",
         "launch_pct",
@@ -613,7 +726,11 @@ def get_top_5_player_season_stats(
                             continue
                         stat_key = item.get("key")
                         details = item.get("stat")
-                        if not isinstance(stat_key, str) or not isinstance(details, dict):
+                        if (
+                            stat_key in DROPPED_STATS
+                            or not isinstance(stat_key, str)
+                            or not isinstance(details, dict)
+                        ):
                             continue
                         value = details.get("value")
                         total = details.get("total")
@@ -732,6 +849,19 @@ def get_top_5_player_season_stats(
                             weight=weight if is_number(weight) and weight > 0 else 1,
                         )
 
+    for row in player_data.values():
+        row["appearances"] = len(row["appearances"])
+        row["total_minutes"] = sum(row.pop("minutes_by_match").values())
+    return player_data
+
+
+def _season_output(
+    session: Session,
+    season: str,
+    stat_keys: frozenset[str] | None,
+    player_data: dict[str, dict],
+) -> dict:
+    """Per-90 values, units and labels from the season aggregates of every player."""
     if not player_data:
         return {"season": season, "player_count": 0, "players": []}
 
@@ -755,8 +885,8 @@ def get_top_5_player_season_stats(
 
     players = []
     for player_id, row in player_data.items():
-        appearances = len(row["appearances"])
-        total_minutes = sum(row["minutes_by_match"].values())
+        appearances = row["appearances"]
+        total_minutes = row["total_minutes"]
         player = players_by_id.get(player_id)
         if appearances == 0 or player is None:
             continue

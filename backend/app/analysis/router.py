@@ -4,9 +4,9 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.analysis.home import home
-from app.analysis.matchviz import club_network, player_season_detail
-from app.analysis.snapshots import risers
-from app.config import TIER_PATTERN
+from app.analysis.matches import match_detail, match_list
+from app.analysis.matchviz import club_network, club_season_form, player_season_detail
+from app.config import DOMESTIC_PATTERN, TIER_PATTERN
 from app.analysis.report import club_report, key_stats_table, player_card, player_report
 from app.analysis.scouting import SORTS, directory, options, player_index, scout
 
@@ -99,16 +99,6 @@ def scouting(
     return result
 
 
-@router.get("/risers")
-def risers_page(tier: str = Query("top5", pattern=TIER_PATTERN)):
-    """« Qui monte » : progression de l'indice des joueurs depuis la mise à jour précédente."""
-    try:
-        return risers(tier)
-    except SQLAlchemyError as exc:
-        logger.exception("Risers query failed")
-        raise HTTPException(status_code=503, detail="PostgreSQL is unavailable.") from exc
-
-
 @router.get("/players/cards")
 def player_cards(ids: str = Query(..., max_length=2000)):
     """Cartes compactes de plusieurs joueurs (liste de suivi), dans l'ordre demandé."""
@@ -121,10 +111,28 @@ def player_season(player_id: str):
     return _run(player_season_detail, player_id, "Player not found.")
 
 
+@router.get("/teams/{team_id}/season")
+def team_season(team_id: str):
+    """Forme match par match du club (score, résultat, xG pour et contre)."""
+    return _run(club_season_form, team_id, "Team not found.")
+
+
 @router.get("/teams/{team_id}/network")
 def team_network(team_id: str):
     """Réseau de passes moyen de la saison."""
     return _run(club_network, team_id, "Team not found.")
+
+
+@router.get("/matches")
+def matches(league: str = Query(..., pattern=DOMESTIC_PATTERN)):
+    """Matchs joués d'un championnat, du plus récent au plus ancien."""
+    return _run(match_list, league, "League not found.")
+
+
+@router.get("/matches/{match_id}")
+def match(match_id: str):
+    """Fiche d'un match : récap, compos, stats des équipes et de chaque joueur."""
+    return _run(match_detail, match_id, "Match not found.")
 
 
 @router.get("/players/{player_id}")

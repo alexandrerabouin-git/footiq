@@ -3,7 +3,8 @@
  * choisit, renomme et regroupe. Pour afficher une stat de plus, l'ajouter ici.
  */
 
-export type StatUnit = 'per_90' | 'percent' | 'average' | 'total'
+/** `money` : valeur en euros (valeur marchande), affichée en M€ ou k€. */
+export type StatUnit = 'per_90' | 'percent' | 'average' | 'total' | 'money'
 
 export type SeasonStat = {
   key: string
@@ -187,7 +188,6 @@ const PLAYER_THEMES: Theme[] = [
     key: 'general',
     label: 'Général',
     stats: [
-      { key: 'rating_title', label: 'Note moyenne' },
       { key: 'minutes_played', label: 'Minutes jouées', unit: 'total' },
     ],
   },

@@ -356,7 +356,10 @@ class PlayerSeasonStatsTests(unittest.TestCase):
         self.assertEqual(stats["goals_total"], 1)
         self.assertEqual(stats["assists_total"], 1)
         self.assertEqual(stats["assists"], 0.67)
-        self.assertEqual(stats["average_rating"], 7)
+        # La note de match (retirée par PitchAPI) est ignorée, même dans les anciens matchs
+        self.assertNotIn("average_rating", stats)
+        self.assertFalse(any(stat["key"] == "rating_title"
+                             for group in stats["groups"] for stat in group["stats"]))
         accurate_passes = next(
             stat
             for group in stats["groups"]

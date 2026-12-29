@@ -369,7 +369,7 @@ def fiche_joueur(nom: str | None = None, id: str | None = None) -> dict:
         "pied": FOOT.get(r["foot"] or ""), "taille": r["height_cm"], "valeur": _money(r["market_value_eur"]),
         "contrat": r["contract_until"], "matchs": r["matches"], "titularisations": r["starts"],
         "minutes": r["minutes"], "temps_de_jeu_pct": round(r["playing_time_pct"]),
-        "buts": r["goals"], "passes_decisives": r["assists"], "note_moyenne": r["average_rating"],
+        "buts": r["goals"], "passes_decisives": r["assists"],
         "contexte": context,
         "roles": [f"{a['name']} (correspondance {a['score']}/100) : {a['why']}" for a in r["archetypes"][:3]],
         "stats_cles": {s["label"]: _stat_text(s) for s in r["key_stats"]},
@@ -439,7 +439,7 @@ def hors_sujet(raison: str = "") -> dict:
 def classement(stat: str, mode: str = "par_90", niveau: str | None = None, championnat: str | None = None,
                poste: str | None = None, age_max: int | None = None, limit: int = 10) -> dict:
     """Meilleurs joueurs sur une stat, parmi les joueurs réguliers (au moins 20 % du temps de jeu)."""
-    labels = {k: v for k, v in PLAYER_LABELS.items() if k not in ("minutes_played", "rating_title")}
+    labels = {k: v for k, v in PLAYER_LABELS.items() if k != "minutes_played"}
     key = _pick(stat, labels, "Stat")
     tier = _pick(niveau, {k: k for k in TIERS if k != "coupe"}, "Niveau")
     league = _pick(championnat, {k: c["name"] for k, c in DOMESTIC_LEAGUES.items()}, "Championnat")

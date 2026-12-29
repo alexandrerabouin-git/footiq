@@ -61,7 +61,6 @@ export type PlayerSeasonStats = {
   assists: number
   goals_total: number
   assists_total: number
-  average_rating: number | null
   groups: SeasonStatGroup[]
   heatmap: PlayerHeatmap | null
 }
@@ -198,14 +197,8 @@ export type PlayerPortrait = PortraitBase & {
   playing_time_pct: number
   in_cohort: boolean
   cohort_label: string
-  /** Indice de niveau : moyenne pondérée des centiles sur les stats clés du poste, sur 100. */
-  index: number | null
-  /** Évolution de l'indice depuis la mise à jour précédente (date `index_since`). */
-  index_change: number | null
-  index_since: string | null
   goals: number | null
   assists: number | null
-  average_rating: number | null
   key_stats: PortraitStat[]
   highlights: {
     goals?: { per_90: number | null; team_rank: number | null; top5_rank: number | null }
@@ -215,7 +208,6 @@ export type PlayerPortrait = PortraitBase & {
       top5_rank: number | null
     }
     goal_share?: number
-    rating?: { group_rank: number | null; group_size: number }
     value?: { top5_rank: number | null; group_rank: number | null }
     contract_months: number | null
     team_matches: number | null
@@ -265,6 +257,11 @@ export type ClubPortrait = PortraitBase & {
     attack_top5_rank: number | null
     defence_league_rank: number | null
     defence_top5_rank: number | null
+    /** Valeur de l'effectif actuel, en euros, et son rang */
+    squad_value: number | null
+    squad_value_league_rank: number | null
+    squad_value_top5_rank: number | null
+    top_value: { id: string; name: string; value: number } | null
   }
   style: {
     label: string
@@ -320,7 +317,6 @@ export type PlayerCard = {
   playing_time_pct: number
   minutes: number
   role: string | null
-  index: number | null
   top: { key: string; label: string; percentile: number }[]
 }
 
@@ -341,13 +337,11 @@ export type KeyStatsTable = {
       }[]
     }
   >
-  /** Par joueur : groupe de poste, note globale et [valeur, centile] de chaque stat clé. */
+  /** Par joueur : groupe de poste et [valeur, centile] de chaque stat clé. */
   players: Record<
     string,
     {
       group: string
-      /** Indice de niveau, sur 100. */
-      index: number | null
       stats: Record<string, [number | null, number | null]>
     }
   >
@@ -401,7 +395,6 @@ export type ScoutResult = {
   minutes: number
   matches: number
   playing_time_pct: number
-  index: number | null
   role: string | null
   role_score: number | null
   second_role: string | null

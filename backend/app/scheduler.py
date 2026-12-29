@@ -121,9 +121,16 @@ async def check_schedule() -> None:
 
 
 async def run_scheduler() -> None:
+    from app.transform import check_transform
+
     while True:
         try:
             await check_schedule()
         except Exception:
             logger.exception("Could not check the weekly update")
+        try:
+            # tables d'analyse dbt reconstruites dès que de nouvelles données sont arrivées
+            await check_transform()
+        except Exception:
+            logger.exception("Could not run the dbt transformations")
         await asyncio.sleep(CHECK_SECONDS)

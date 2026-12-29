@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { TIERS, type Tier } from '../tiers'
 import { urls, useApi } from '../api'
 import { formatNumber, initials, percentileColor } from '../format'
@@ -6,9 +6,11 @@ import { countryName, formatDate, formatEuros } from '../profile'
 import type { ClubPortrait, PlayerPortrait, PortraitStat, PortraitTheme } from '../types'
 import { PlayerHeatmap } from './PlayerHeatmap'
 import {
+  ClubFormChart,
   FormChart,
   PassNetwork,
   ShotMap,
+  type ClubFormMatch,
   type FormMatch,
   type PassNetworkData,
   type Shot,
@@ -209,17 +211,6 @@ function PlayerFacts({ p }: { p: PlayerPortrait }) {
           perNinety(h.assists?.per_90),
         ]}
       />
-      <FactCard
-        label="Note moyenne"
-        value={p.average_rating !== null ? formatNumber(p.average_rating, 2) : '—'}
-        unit={p.average_rating !== null ? ' / 10' : undefined}
-        notes={[
-          h.rating &&
-            `${rank(h.rating.group_rank)} des ${h.rating.group_size} ${p.cohort_label} ${p.tier_of}`,
-        ]}
-      >
-        {p.average_rating !== null && <Bar value={(p.average_rating - 5) * 25} />}
-      </FactCard>
     </div>
   )
 }
@@ -265,6 +256,20 @@ function ClubFacts({ c }: { c: ClubPortrait }) {
           `${rank(h.defence_top5_rank, true)} ${c.tier_of}`,
         ]}
       />
+      {h.squad_value !== null && (
+        <FactCard
+          label="Valeur de l’effectif"
+          value={formatEuros(h.squad_value)}
+          notes={[
+            h.squad_value_league_rank !== null &&
+              `${rank(h.squad_value_league_rank, true)} effectif le plus cher de ${c.league}`,
+            h.squad_value_top5_rank !== null &&
+              `${rank(h.squad_value_top5_rank, true)} ${c.tier_of}`,
+            h.top_value &&
+              `Le plus cher : ${h.top_value.name} (${formatEuros(h.top_value.value)})`,
+          ]}
+        />
+      )}
     </div>
   )
 }
@@ -531,7 +536,6 @@ function PlayerView({
             )}
           </div>
         </div>
-        {p.index !== null && <IndexBadge p={p} />}
         <HeroActions
           onAsk={
             onAsk &&
@@ -551,7 +555,7 @@ function PlayerView({
       <Card title="Forme de la saison" className="portrait-form">
         {season.data ? (
           season.data.form.length > 1 ? (
-            <FormChart form={season.data.form} />
+            <FormChart form={season.data.form} playerId={p.id} />
           ) : (
             <p className="portrait-hint">
               Pas encore assez de matchs pour tracer sa forme.
@@ -648,51 +652,6 @@ function PlayerView({
         </div>
       </div>
     </>
-  )
-}
-
-const sinceDate = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', {
-    day: 'numeric',
-    month: 'long',
-  })
-
-/** Indice de niveau du joueur et son évolution depuis la mise à jour précédente. */
-function IndexBadge({ p }: { p: PlayerPortrait }) {
-  const change = p.index_change
-  return (
-    <div
-      className="portrait-index"
-      title={`Indice FootIQ : moyenne pondérée de ses centiles sur les stats clés du poste, face aux ${p.cohort_label} ${p.tier_of}.`}
-    >
-      <span
-        className="portrait-index-ring"
-        style={
-          {
-            '--pct': `${p.index}%`,
-            '--ring': percentileColor(p.index ?? 0),
-          } as CSSProperties
-        }
-      >
-        <strong>{p.index}</strong>
-      </span>
-      <span className="portrait-index-text">
-        <small>Indice FootIQ</small>
-        {change !== null && p.index_since ? (
-          <span
-            className={`portrait-index-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`}
-          >
-            {change > 0 ? '▲' : change < 0 ? '▼' : '='}{' '}
-            {formatNumber(Math.abs(change), 1)}{' '}
-            <em>depuis le {sinceDate(p.index_since)}</em>
-          </span>
-        ) : (
-          <span className="portrait-index-change">
-            <em>sur 100, face à son poste</em>
-          </span>
-        )}
-      </span>
-    </div>
   )
 }
 
@@ -812,6 +771,7 @@ function ClubView({
   imageOf: (id: string, url: string | null) => string | null
 }) {
   const network = useApi<PassNetworkData>(urls.teamNetwork(c.id))
+  const season = useApi<{ form: ClubFormMatch[] }>(urls.teamSeason(c.id))
   return (
     <>
       <header className="portrait-hero">
@@ -842,6 +802,22 @@ function ClubView({
       </header>
 
       <ClubFacts c={c} />
+
+      <Card title="Forme du moment" className="portrait-form">
+        {season.data ? (
+          season.data.form.length > 1 ? (
+            <ClubFormChart form={season.data.form} />
+          ) : (
+            <p className="portrait-hint">
+              Pas encore assez de matchs pour juger sa forme.
+            </p>
+          )
+        ) : season.error ? (
+          <p className="portrait-hint">Forme indisponible pour l’instant.</p>
+        ) : (
+          <div className="viz-loading" aria-busy="true" />
+        )}
+      </Card>
 
       <div className="portrait-grid">
         <div className="portrait-col">

@@ -1,0 +1,41 @@
+version: 2
+
+models:
+  - name: player_season
+    description: Un joueur par saison et par championnat — matchs joués, minutes et dernier match.
+    columns:
+      - name: player_id
+        data_tests: [not_null]
+      - name: appearances
+        description: Matchs où le joueur a été actif.
+        data_tests: [not_null]
+      - name: total_minutes
+        description: Base du « par 90 min ».
+
+  - name: player_season_stats
+    description: >
+      Agrégats de saison par joueur, championnat et stat (somme, total des fractions,
+      poids des moyennes). Le backend en déduit les valeurs par 90 min, les moyennes et les unités.
+    columns:
+      - name: player_id
+        data_tests: [not_null]
+
+  - name: player_appearances
+    description: Une ligne par apparition (joueur actif avec un club) — minutes, club actuel, temps de jeu.
+    columns:
+      - name: player_id
+        data_tests: [not_null]
+      - name: team_id
+        data_tests: [not_null]
+
+  - name: player_zones
+    description: Part des actions de chaque joueur par zone du terrain (au moins 50 actions).
+
+  - name: team_season
+    description: Bilan de saison de chaque club dans son championnat.
+    columns:
+      - name: team_id
+        data_tests: [not_null]
+
+  - name: team_season_stats
+    description: Moyennes de saison par club et par stat (une valeur par match).

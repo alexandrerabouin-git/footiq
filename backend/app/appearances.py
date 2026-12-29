@@ -1,4 +1,5 @@
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.cache import cached_by_session
@@ -77,10 +78,81 @@ def get_available_minutes(
     return matches * 90
 
 
+def _summarize(
+    latest_by_player: dict,
+    minutes_by_player: dict[str, float],
+    appearances_by_player: dict[str, list],
+    team_matches: dict[str, set],
+) -> dict[str, dict]:
+    result = {}
+    for player_id, (_, appearance) in latest_by_player.items():
+        minutes = minutes_by_player[player_id]
+        available = get_available_minutes(
+            appearances_by_player[player_id], team_matches
+        )
+        result[player_id] = {
+            **appearance,
+            "team_ids": sorted(
+                {team_id for _, team_id in appearances_by_player[player_id]}
+            ),
+            "minutes_played": round(minutes),
+            "available_minutes": available,
+            "playing_time_pct": round(min(100 * minutes / available, 100), 1)
+            if available
+            else None,
+        }
+    return result
+
+
+def _appearances_from_marts(session: Session, season: str) -> dict[str, dict] | None:
+    """Same result from the dbt tables (schema « analytics »); None if dbt never ran.
+    The appearance key is the chronological rank of the match (match_seq)."""
+    try:
+        with session.begin_nested():
+            rows = session.execute(
+                text(
+                    "select match_seq, match_date, league_key, player_id, team_id, minutes "
+                    "from analytics.player_appearances where season = :season "
+                    "order by match_seq"
+                ),
+                {"season": season},
+            ).all()
+            matches = session.execute(
+                text(
+                    "select match_seq, home_team_id, away_team_id "
+                    "from analytics.stg_player_stats_matches where season = :season"
+                ),
+                {"season": season},
+            ).all()
+    except (ProgrammingError, OperationalError):
+        return None
+    team_matches: dict[str, set] = {}
+    for key, home, away in matches:
+        for team_id in (home, away):
+            team_matches.setdefault(team_id, set()).add(key)
+    latest_by_player: dict[str, tuple] = {}
+    minutes_by_player: dict[str, float] = {}
+    appearances_by_player: dict[str, list] = {}
+    for key, match_date, league_key, player_id, team_id, minutes in rows:
+        minutes_by_player[player_id] = minutes_by_player.get(player_id, 0.0) + minutes
+        appearances_by_player.setdefault(player_id, []).append((key, team_id))
+        previous = latest_by_player.get(player_id)
+        if previous is None or key > previous[0]:
+            latest_by_player[player_id] = (
+                key,
+                {"team_id": team_id, "match_date": match_date or None,
+                 "league_key": league_key},
+            )
+    return _summarize(latest_by_player, minutes_by_player, appearances_by_player, team_matches)
+
+
 @cached_by_session
 def get_latest_player_appearances(
     session: Session, season: str
 ) -> dict[str, dict]:
+    from_marts = _appearances_from_marts(session, season)
+    if from_marts is not None:
+        return from_marts
     appearance_rows = session.execute(
         select(
             Match.match_date,
@@ -158,21 +230,4 @@ def get_latest_player_appearances(
                     },
                 )
 
-    result = {}
-    for player_id, (_, appearance) in latest_by_player.items():
-        minutes = minutes_by_player[player_id]
-        available = get_available_minutes(
-            appearances_by_player[player_id], team_matches
-        )
-        result[player_id] = {
-            **appearance,
-            "team_ids": sorted(
-                {team_id for _, team_id in appearances_by_player[player_id]}
-            ),
-            "minutes_played": round(minutes),
-            "available_minutes": available,
-            "playing_time_pct": round(min(100 * minutes / available, 100), 1)
-            if available
-            else None,
-        }
-    return result
+    return _summarize(latest_by_player, minutes_by_player, appearances_by_player, team_matches)

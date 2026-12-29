@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Tables remplies par la synchronisation PitchAPI (backend/app/sync.py).
+    schema: public
+    tables:
+      - name: matches
+        description: Un match par ligne (championnat, saison, date, équipes, statut).
+      - name: match_payloads
+        description: Réponse JSON brute de PitchAPI, une ligne par match et par endpoint.

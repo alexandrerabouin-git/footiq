@@ -1,6 +1,7 @@
 import type { IconName } from './components/ui'
 
-export type AppSection = 'home' | 'player-stats' | 'club-stats' | 'scouting' | 'assistant'
+export type AppSection =
+  'home' | 'player-stats' | 'club-stats' | 'matches' | 'scouting' | 'assistant'
 
 export type SectionView = 'portrait' | 'profile' | 'ranking' | 'chart'
 
@@ -75,6 +76,13 @@ export const SECTIONS: {
     icon: 'shield',
     title: 'Clubs',
     copy: '',
+  },
+  {
+    key: 'matches',
+    label: 'Matchs',
+    icon: 'match',
+    title: 'Matchs',
+    copy: 'Le récap de chaque match : buts, compositions, stats des deux équipes et note FootIQ de chaque joueur.',
   },
   {
     key: 'scouting',

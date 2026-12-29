@@ -23,12 +23,20 @@ Ce qui tournera sur le serveur :
    ```
 3. Dans la console : **Compute → Instances → Create instance**.
    - *Image* : **Canonical Ubuntu 24.04**.
-   - *Shape* : **Ampere → VM.Standard.A1.Flex**, **4 OCPU** et **24 Go** de mémoire
-     (le tout reste dans l'offre *Always Free*).
+   - *Shape* : **Ampere → VM.Standard.A1.Flex** (offre *Always Free*), **1 OCPU et 6 Go**
+     de mémoire, ou 2 OCPU et 12 Go si la capacité est disponible. Depuis le passage à dbt,
+     le backend occupe environ 0,8 Go et PostgreSQL quelques centaines de Mo : 6 Go suffisent
+     largement. Oracle peut arrêter un serveur gratuit « inactif » (processeur, réseau **et**
+     mémoire sous 20 % pendant 7 jours) : un arrêt n'efface rien, il suffit de le redémarrer.
    - *Networking* : laisse créer un réseau (VCN) avec un sous-réseau **public** et une
      **adresse IPv4 publique**.
    - *SSH keys* : colle le contenu de `~/.ssh/oracle_footiq.pub`.
    - *Boot volume* : **100 Go**.
+   - *Show advanced options → Management → Paste cloud-init script* : colle le contenu de
+     `deploy/cloud-init.yaml`. Il fait seul le pare-feu Ubuntu (étape 2, point 3), Docker
+     (étape 3), le clonage du code (étape 5) et la sauvegarde nocturne (étape 9).
+     Sur le serveur, `cloud-init status --wait` attend la fin ; le détail est dans
+     `~/footiq-setup.log`.
    - Si le message « Out of capacity » s'affiche, change de *Availability domain* ou réessaie
      plus tard : les serveurs ARM gratuits sont très demandés.
 4. Note l'**adresse IP publique** de l'instance.
@@ -82,32 +90,14 @@ docker run --rm hello-world
 
 ## 5. Envoyer le code
 
-Le plus pratique : un dépôt GitHub **privé**.
+Le code est sur GitHub (dépôt public, le `.gitignore` exclut `.env`, `node_modules`, `dist`).
 
-1. **PC**, à la racine du projet (le `.gitignore` exclut déjà `.env`, `node_modules`, `dist`) :
-   ```bash
-   git init
-   git add .
-   git status            # vérifie qu'aucun .env n'apparaît
-   git commit -m "FootIQ"
-   ```
-   Crée un dépôt **privé** sur github.com, puis :
-   ```bash
-   git remote add origin git@github.com:TON_COMPTE/footiq.git
-   git branch -M main
-   git push -u origin main
-   ```
-2. **serveur** : donne au serveur un accès en lecture seule au dépôt (*deploy key*).
-   ```bash
-   ssh-keygen -t ed25519 -f ~/.ssh/github_footiq -N ""
-   cat ~/.ssh/github_footiq.pub
-   ```
-   Colle la clé dans GitHub : *ton dépôt → Settings → Deploy keys → Add deploy key*
-   (sans cocher *write access*). Puis :
-   ```bash
-   printf 'Host github.com\n  IdentityFile ~/.ssh/github_footiq\n' >> ~/.ssh/config
-   git clone git@github.com:TON_COMPTE/footiq.git ~/AR_DataBall
-   ```
+**serveur** :
+```bash
+git clone https://github.com/alexandrerabouin-git/footiq.git ~/AR_DataBall
+```
+Si le dépôt devient privé un jour, il faudra une *deploy key* en lecture seule
+(*Settings → Deploy keys*) et cloner en SSH (`git@github.com:…`).
 
 ## 6. Les secrets (`backend/.env`)
 
@@ -197,5 +187,5 @@ protection anti-DDoS. Caddy continue de renouveler son certificat tout seul.
 | Le site ne répond pas du tout | Ports 80/443 : vérifie la *Security List* **et** les règles `iptables` (étape 2). |
 | Erreur de certificat dans les logs de `web` | Le DNS ne pointe pas encore vers le serveur, ou le nuage Cloudflare est orange : attends la propagation, passe en gris. |
 | « Les données ne sont pas disponibles » | La base est vide : refais l'étape 7. `docker compose … logs backend` pour le détail. |
-| Le serveur rame | `docker stats` : le backend utilise environ 4 Go, normal. |
+| Le serveur rame | `docker stats` : le backend utilise environ 0,8 Go. Après une synchronisation, dbt reconstruit les tables d'analyse pendant 1 à 2 minutes (`docker compose … logs backend \| grep dbt`). |
 | Relancer un service | `docker compose --env-file backend/.env -f docker-compose.yml -f docker-compose.prod.yml restart backend` |

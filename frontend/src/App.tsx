@@ -18,6 +18,7 @@ import { useDirectory, useRecents } from './directory'
 import { AssistantPage } from './pages/AssistantPage'
 import { ClubRankingPage } from './pages/ClubRankingPage'
 import { HomePage } from './pages/HomePage'
+import { MatchesPage } from './pages/MatchesPage'
 import { PlayerRankingPage } from './pages/PlayerRankingPage'
 import { ScoutingPage } from './pages/ScoutingPage'
 import {
@@ -82,6 +83,10 @@ function App() {
     initial.id ? { [initial.section]: { id: initial.id, nonce: 0 } } : {},
   )
   const [question, setQuestion] = useState<{ text: string; nonce: number }>()
+  // Onglet Matchs : match ouvert (sinon la liste) et joueur dont le détail est affiché
+  const [matchFocus, setMatchFocus] = useState<{ id?: string; player?: string }>(
+    initial.section === 'matches' ? { id: initial.id, player: initial.player } : {},
+  )
   // Page hors onglets : adresse inconnue, mentions légales, liste de suivi.
   const [page, setPage] = useState<'notFound' | 'legal' | 'watchlist' | null>(
     initial.notFound
@@ -102,7 +107,7 @@ function App() {
   >(initial.compare ? { [initial.section]: { ids: initial.compare, nonce: 0 } } : {})
   const watchlist = useWatchlist()
   // Petit écran : libellés courts dans le sélecteur de niveau
-  const narrow = useMediaQuery('(max-width: 640px)')
+  const narrow = useMediaQuery('(max-width: 900px)')
   // Fonctions stables : Comparer les appelle à chaque changement de sélection.
   const selectPlayersCompare = useCallback(
     (ids: string[]) => setCompare((all) => withSelection(all, 'player-stats', ids)),
@@ -144,9 +149,10 @@ function App() {
   const route: Route = {
     section: activeSection,
     view: activeView,
-    id: focus[activeSection]?.id,
+    id: activeSection === 'matches' ? matchFocus.id : focus[activeSection]?.id,
     tier,
     compare: compare[activeSection],
+    player: activeSection === 'matches' ? matchFocus.player : undefined,
   }
   const url =
     page === 'legal'
@@ -188,7 +194,9 @@ function App() {
         }))
       }
       setActiveSection(next.section)
-      setTier(next.tier)
+      // la fiche d'un match ne porte pas de niveau : on garde celui qui est choisi
+      if (!(next.section === 'matches' && next.id)) setTier(next.tier)
+      if (next.section === 'matches') setMatchFocus({ id: next.id, player: next.player })
       if (hasViews(next.section)) {
         setViews((all) => ({ ...all, [next.section]: next.view }))
         setFocus((all) => {
@@ -258,6 +266,7 @@ function App() {
 
   function openSection(section: AppSection) {
     setPage(null)
+    if (section === 'matches') setMatchFocus({}) // l'onglet ramène à la liste
     setActiveSection(section)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
@@ -296,7 +305,10 @@ function App() {
   // Scouting et assistant couvrent tous les niveaux : le sélecteur ne s'y applique pas.
   // (ni sur les mentions légales et la page 404)
   const allTiers =
-    offPage || activeSection === 'scouting' || activeSection === 'assistant'
+    offPage ||
+    activeSection === 'scouting' ||
+    activeSection === 'assistant' ||
+    (activeSection === 'matches' && !!matchFocus.id)
   const recentEntries = recents.flatMap((item) => directory.byId.get(item.id) ?? [])
   const byKind = (kind: 'player' | 'club') =>
     directory.entries.filter((entry) => entry.kind === kind)
@@ -531,6 +543,22 @@ function App() {
             </Activity>
           </>
         )}
+        <Activity mode={offPage ? 'hidden' : mode('matches')}>
+          <ErrorBoundary resetKey={url}>
+            <MatchesPage
+              tier={tier}
+              leagues={collection?.leagues ?? []}
+              matchId={matchFocus.id}
+              player={matchFocus.player}
+              onMatch={(id, player) => {
+                setMatchFocus({ id, player })
+                if (id) window.scrollTo({ top: 0, behavior: 'instant' })
+              }}
+              onPlayer={(player) => setMatchFocus((current) => ({ ...current, player }))}
+              onOpen={openPortrait}
+            />
+          </ErrorBoundary>
+        </Activity>
         {/* Scouting et assistant ne dépendent pas du niveau choisi : toujours montés. */}
         <Activity mode={offPage ? 'hidden' : mode('scouting')}>
           <ErrorBoundary resetKey={url}>

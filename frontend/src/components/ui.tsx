@@ -1,12 +1,21 @@
 import type { ReactNode } from 'react'
 
-export type IconName = 'home' | 'shield' | 'player' | 'scout' | 'chat'
+export type IconName = 'home' | 'shield' | 'player' | 'match' | 'scout' | 'chat'
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
   home: <path d="M4 11 12 4l8 7M6 9.5V20h4.5v-5h3v5H18V9.5" />,
   shield: <path d="M12 3 4 6v6c0 4 3 7 8 9 5-2 8-5 8-9V6ZM12 3v18M4 11h16" />,
   player: <path d="M8 3 3 6l2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 0 1-8 0Z" />,
-  chat: <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-5 4v-4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" />,
+  match: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="1.5" />
+      <path d="M12 5v14M3 9.5h3v5H3M21 9.5h-3v5h3" />
+      <circle cx="12" cy="12" r="2.2" />
+    </>
+  ),
+  chat: (
+    <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-5 4v-4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" />
+  ),
   scout: (
     <>
       <circle cx="6.5" cy="15.5" r="3.5" />
@@ -116,7 +125,11 @@ export function ResultsBar({
         {results.map(
           (item) =>
             item.value > 0 && (
-              <span key={item.key} className={item.key} style={{ flexGrow: item.value }} />
+              <span
+                key={item.key}
+                className={item.key}
+                style={{ flexGrow: item.value }}
+              />
             ),
         )}
       </div>

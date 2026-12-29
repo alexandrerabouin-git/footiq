@@ -38,6 +38,13 @@ def _invalidate(session) -> None:
             _generation += 1
 
 
+def invalidate_all() -> None:
+    """Forget every cached result: data changed outside SQLAlchemy (dbt tables)."""
+    global _generation
+    with _lock:
+        _generation += 1
+
+
 @event.listens_for(Session, "after_rollback")
 def _forget(session) -> None:
     session.info.pop("changed", None)

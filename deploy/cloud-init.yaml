@@ -1,0 +1,48 @@
+#cloud-config
+# Préparation automatique du serveur Oracle (Ubuntu 24.04), au premier démarrage.
+# À coller dans : Create instance → Show advanced options → Management →
+# « Paste cloud-init script ». Remplace les étapes 2 (pare-feu Ubuntu), 3 (Docker)
+# et 5 (code) de DEPLOY.md, et installe la sauvegarde nocturne de l'étape 9.
+# Suivi sur le serveur : cloud-init status --wait   puis   cat ~/footiq-setup.log
+
+timezone: Europe/Paris
+package_update: true
+packages:
+  - git
+  - ca-certificates
+  - curl
+
+runcmd:
+  - |
+    set -eu
+    exec >> /home/ubuntu/footiq-setup.log 2>&1
+    echo "== début $(date)"
+
+    # Pare-feu d'Ubuntu : les images Oracle rejettent tout sauf SSH.
+    # Les règles sont insérées avant la règle REJECT de la chaîne INPUT.
+    pos=$(iptables -L INPUT --line-numbers | awk '/REJECT/ {print $1; exit}')
+    for rule in "-p tcp --dport 80" "-p tcp --dport 443" "-p udp --dport 443"; do
+      if [ -n "$pos" ]; then
+        iptables -I INPUT "$pos" -m state --state NEW $rule -j ACCEPT
+      else
+        iptables -A INPUT -m state --state NEW $rule -j ACCEPT
+      fi
+    done
+    netfilter-persistent save
+
+    # Docker (dépôt officiel) ; l'utilisateur ubuntu peut s'en servir sans sudo
+    curl -fsSL https://get.docker.com | sh
+    usermod -aG docker ubuntu
+
+    # Code de FootIQ (dépôt public)
+    if [ ! -d /home/ubuntu/AR_DataBall ]; then
+      git clone https://github.com/alexandrerabouin-git/footiq.git /home/ubuntu/AR_DataBall
+    fi
+
+    # Sauvegarde de la base chaque nuit à 3 h (14 jours gardés dans ~/backups)
+    mkdir -p /home/ubuntu/backups
+    echo "0 3 * * * sh /home/ubuntu/AR_DataBall/deploy/backup.sh >> /home/ubuntu/backups/backup.log 2>&1" \
+      | crontab -u ubuntu -
+
+    chown -R ubuntu:ubuntu /home/ubuntu/AR_DataBall /home/ubuntu/backups /home/ubuntu/footiq-setup.log
+    echo "== terminé $(date)"

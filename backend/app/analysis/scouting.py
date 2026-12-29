@@ -13,7 +13,6 @@ from functools import lru_cache
 
 from app.analysis.catalog import GROUP_PLURAL, KEY_STATS, PLAYER_THEMES
 from app.analysis.data import Player, get_dataset
-from app.analysis.snapshots import player_index as level_index
 from app.analysis.roles import definitions_for, features_of, roles_of
 from app.analysis.similarity import comparable_ids, compare
 from app.config import DOMESTIC_LEAGUES, TIERS
@@ -46,7 +45,7 @@ SORTS = ("match", "value_asc", "value_desc", "age_asc", "minutes_desc")
 
 
 def _qualities(group: str) -> list[dict]:
-    stats = [k for k, _ in KEY_STATS.get(group, []) if k != "rating_title" and k in STAT_LABELS]
+    stats = [k for k, _ in KEY_STATS.get(group, []) if k in STAT_LABELS]
     return ([{"key": k, "label": STAT_LABELS[k], "kind": "stat"} for k in stats]
             + [{"key": k, "label": STYLE_LABELS[k], "kind": "style"} for k in STYLE_BY_GROUP.get(group, [])])
 
@@ -262,7 +261,6 @@ def scout(*, ref: str | None = None, group: str | None = None, role: str | None 
             "foot": p.foot, "nationality": p.nationality, "height_cm": p.height_cm,
             "minutes": p.minutes, "matches": p.matches,
             "playing_time_pct": round(p.playing_time_pct),
-            "index": None if (score := level_index(p)) is None else round(score),
             "role": main.name if main else None, "role_score": main.score if main else None,
             "second_role": second.name if second else None,
             "match": None if match is None else round(match),

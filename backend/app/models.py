@@ -4,7 +4,6 @@ from sqlalchemy import (
     JSON,
     Date,
     DateTime,
-    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
@@ -170,18 +169,6 @@ class MatchPayload(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
-
-
-class PlayerSnapshot(Base):
-    """Indice de niveau de chaque joueur à une date de données (« Qui monte »)."""
-
-    __tablename__ = "player_snapshots"
-
-    season = mapped_column(String(9), primary_key=True)
-    data_date = mapped_column(String(10), primary_key=True)  # dernier match pris en compte
-    player_id = mapped_column(String(32), primary_key=True)
-    tier = mapped_column(String(16), nullable=False)
-    score = mapped_column(Float, nullable=False)
 
 
 class ScheduledSync(Base):

@@ -64,10 +64,7 @@ export async function exportPlayerCard(p: PlayerPortrait) {
   ])
 
   // fond
-  const bg = ctx.createLinearGradient(0, 0, W, H)
-  bg.addColorStop(0, '#0b1022')
-  bg.addColorStop(1, '#1b1f4b')
-  ctx.fillStyle = bg
+  ctx.fillStyle = '#0f1430'
   ctx.fillRect(0, 0, W, H)
   ctx.fillStyle = 'rgba(99, 102, 241, 0.18)'
   ctx.beginPath()

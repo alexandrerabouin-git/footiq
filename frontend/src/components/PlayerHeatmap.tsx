@@ -56,10 +56,33 @@ function smooth(grid: number[][]) {
   )
 }
 
+/** Grille lissée, celle qui est dessinée (deux passes de lissage). */
+function smoothedGrid(heatmap: Heatmap) {
+  const { length: L, width: W } = heatmap
+  const raw = Array.from({ length: L }, () => Array<number>(W).fill(0))
+  for (const cell of heatmap.cells) if (raw[cell.x]) raw[cell.x][cell.y] = cell.actions
+  return smooth(smooth(raw))
+}
+
+/** Zone la plus fréquentée : la case la plus chaude de la carte lissée. Le dessin interpole
+ * entre les centres des cases, son maximum tombe donc au centre de cette case. */
+function peakOf(grid: number[][]) {
+  let bx = 0
+  let by = 0
+  grid.forEach((column, x) =>
+    column.forEach((v, y) => {
+      if (v > grid[bx][by]) {
+        bx = x
+        by = y
+      }
+    }),
+  )
+  return { x: bx, y: by }
+}
+
 type Zones = {
   thirds: { label: string; share: number }[]
   lanes: { label: string; share: number }[]
-  peak: { x: number; y: number }
   summary: string
 }
 
@@ -78,14 +101,6 @@ function zones(heatmap: Heatmap): Zones {
     { label: 'Axe', share: share((_, y) => y >= W / 3 && y < (2 * W) / 3) },
     { label: 'Couloir droit', share: share((_, y) => y < W / 3) },
   ]
-  const peakCell = heatmap.cells.reduce(
-    (best, c) => (c.actions > best.actions ? c : best),
-    {
-      x: 0,
-      y: 0,
-      actions: -1,
-    },
-  )
   const topThird = [...thirds].sort((a, b) => b.share - a.share)[0]
   const topLane = [...lanes].sort((a, b) => b.share - a.share)[0]
   const pct = (v: number) => `${Math.round(v * 100)} %`
@@ -99,21 +114,20 @@ function zones(heatmap: Heatmap): Zones {
     topThird.share >= 0.45
       ? `${pct(topThird.share)} de ses actions dans le ${topThird.label.toLowerCase()}, ${where} (${pct(topLane.share)}).`
       : `Actions réparties sur toute la longueur du terrain, ${where}.`
-  return { thirds, lanes, peak: { x: peakCell.x, y: peakCell.y }, summary }
+  return { thirds, lanes, summary }
 }
 
 export function PlayerHeatmap({ heatmap }: { heatmap: Heatmap }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const info = useMemo(() => zones(heatmap), [heatmap])
+  const grid = useMemo(() => smoothedGrid(heatmap), [heatmap])
+  const peak = useMemo(() => peakOf(grid), [grid])
 
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const { length: L, width: W } = heatmap
-    const raw = Array.from({ length: L }, () => Array<number>(W).fill(0))
-    for (const cell of heatmap.cells) if (raw[cell.x]) raw[cell.x][cell.y] = cell.actions
-    const grid = smooth(smooth(raw))
     const max = Math.max(...grid.flat()) || 1
     const image = ctx.createImageData(PX_W, PX_H)
     for (let py = 0; py < PX_H; py++) {
@@ -141,10 +155,10 @@ export function PlayerHeatmap({ heatmap }: { heatmap: Heatmap }) {
       }
     }
     ctx.putImageData(image, 0, 0)
-  }, [heatmap])
+  }, [heatmap, grid])
 
-  const peakLeft = ((info.peak.x + 0.5) / heatmap.length) * 100
-  const peakTop = (1 - (info.peak.y + 0.5) / heatmap.width) * 100
+  const peakLeft = ((peak.x + 0.5) / heatmap.length) * 100
+  const peakTop = (1 - (peak.y + 0.5) / heatmap.width) * 100
 
   return (
     <section className="player-heatmap-section">

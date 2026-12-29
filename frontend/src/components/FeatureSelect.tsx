@@ -8,12 +8,15 @@ export function FeatureSelect({
   value,
   mode,
   onChange,
+  per,
 }: {
   label: string
   features: TeamRankingFeature[]
   value: string
   mode: ValueMode
   onChange: (key: string) => void
+  /** Unité des valeurs ramenées : « par 90 min » (joueurs, par défaut) ou « par match ». */
+  per?: string
 }) {
   const categories = [...new Set(features.map((feature) => feature.category))]
   return (
@@ -26,7 +29,7 @@ export function FeatureSelect({
               .filter((feature) => feature.category === category)
               .map((feature) => (
                 <option key={feature.key} value={feature.key}>
-                  {featureLabel(feature, mode)}
+                  {featureLabel(feature, mode, per)}
                 </option>
               ))}
           </optgroup>

@@ -278,8 +278,15 @@ def _resolve_position_votes(
 
 
 def get_lineup_positions(
-    session: Session, league_keys: list[str], season: str
+    session: Session,
+    league_keys: list[str],
+    season: str,
+    match_roles: dict[tuple[str, str], tuple[str, bool, str]] | None = None,
 ) -> dict[str, dict[str, str | None]]:
+    """Main position of each player. If `match_roles` is given, it is also filled with the
+    role held in each match: (match_id, player_id) -> (role, started, displayed name). A
+    starter's role comes from the formation (with his side); a substitute only has a broad
+    category."""
     substitute_labels = {
         0: "Gardien",
         1: "Défenseur",
@@ -313,7 +320,7 @@ def get_lineup_positions(
         votes.setdefault(player_id, Counter())[label] += 1
         history.setdefault(player_id, []).append(label)
 
-    for _, _, payload in lineup_rows:
+    for _, match_id, payload in lineup_rows:
         data = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(data, dict):
             continue
@@ -364,6 +371,10 @@ def get_lineup_positions(
                         goalkeeper["player_id"],
                         "Gardien",
                     )
+                    if match_roles is not None:
+                        match_roles[(match_id, goalkeeper["player_id"])] = (
+                            "Gardien", True, "Gardien"
+                        )
                     outfield_players = sorted(
                         (
                             player
@@ -408,6 +419,10 @@ def get_lineup_positions(
                         )
                         sides = _line_sides(line, roles)
                         for player_id, label in roles.items():
+                            if match_roles is not None:
+                                match_roles[(match_id, player_id)] = (
+                                    label, True, _display_role(label, sides.get(player_id))
+                                )
                             if player_id in sides:
                                 side_votes.setdefault((player_id, label), []).append(
                                     sides[player_id]
@@ -439,6 +454,10 @@ def get_lineup_positions(
                     continue
                 label = substitute_labels.get(category)
                 if label is not None:
+                    if match_roles is not None:
+                        match_roles.setdefault(
+                            (match_id, substitute["player_id"]), (label, False, label)
+                        )
                     add_vote(
                         substitute_votes,
                         substitute_history,

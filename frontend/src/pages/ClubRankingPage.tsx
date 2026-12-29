@@ -1,4 +1,5 @@
 import { Activity, useCallback, useMemo, useState } from 'react'
+import { formatEuros } from '../profile'
 import { urls, useApi } from '../api'
 import { FeatureSelect } from '../components/FeatureSelect'
 import { ScatterChart } from '../components/ScatterChart'
@@ -28,6 +29,14 @@ import type {
   TeamRankingFeature,
   TeamSeasonStats,
 } from '../types'
+
+/** Valeur de l'effectif : somme des valeurs marchandes des joueurs actuellement au club. */
+const SQUAD_VALUE_FEATURE: TeamRankingFeature = {
+  key: 'squad:market_value',
+  label: 'Valeur de l’effectif',
+  category: 'Effectif',
+  unit: 'money',
+}
 
 const TEAM_RANKING_SUMMARY_FEATURES: TeamRankingFeature[] = [
   { key: 'summary:points', label: 'Points', category: 'Bilan de saison' },
@@ -75,7 +84,9 @@ function getTeamRankingValue(
   team: TeamSeasonStats,
   feature: TeamRankingFeature,
   mode: ValueMode,
+  squadValue: (id: string) => number | null = () => null,
 ): number | null {
+  if (feature.key === SQUAD_VALUE_FEATURE.key) return squadValue(team.team_id)
   if (
     feature.key === 'summary:goals_minus_xg' ||
     feature.key === 'summary:xg_minus_goals'
@@ -177,12 +188,34 @@ export function ClubRankingPage({
         }
       }
     }
-    return [...TEAM_RANKING_SUMMARY_FEATURES, ...featuresByKey.values()]
+    return [
+      ...TEAM_RANKING_SUMMARY_FEATURES,
+      SQUAD_VALUE_FEATURE,
+      ...featuresByKey.values(),
+    ]
   }, [clubRanking])
 
   const activeRankingFeature =
     rankingFeatures.find((feature) => feature.key === selectedRankingFeature) ??
     TEAM_RANKING_SUMMARY_FEATURES[0]
+
+  // Valeur de l'effectif : chaque joueur compte pour son club actuel
+  const squadValues = useMemo(() => {
+    const players = new Map(
+      collection.leagues.flatMap((league) => league.players).map((p) => [p.id, p]),
+    )
+    const totals = new Map<string, number>()
+    for (const player of players.values()) {
+      const club = player.current_team_id ?? player.team_id
+      const value = player.profile?.market_value_eur
+      if (club && value) totals.set(club, (totals.get(club) ?? 0) + value)
+    }
+    return totals
+  }, [collection])
+  const squadValue = useCallback(
+    (id: string) => squadValues.get(id) ?? null,
+    [squadValues],
+  )
 
   const leagueTeams = useMemo(
     () =>
@@ -198,8 +231,8 @@ export function ClubRankingPage({
   const chartPoints = useMemo(
     () =>
       leagueTeams.flatMap((team) => {
-        const x = getTeamRankingValue(team, xFeature, mode)
-        const y = getTeamRankingValue(team, yFeature, mode)
+        const x = getTeamRankingValue(team, xFeature, mode, squadValue)
+        const y = getTeamRankingValue(team, yFeature, mode, squadValue)
         if (x === null || y === null) return []
         return [
           {
@@ -215,7 +248,7 @@ export function ClubRankingPage({
           },
         ]
       }),
-    [collection, leagueTeams, mode, xFeature, yFeature],
+    [collection, leagueTeams, mode, xFeature, yFeature, squadValue],
   )
 
   const rankedClubs = useMemo(
@@ -223,7 +256,7 @@ export function ClubRankingPage({
       leagueTeams
         .map((team) => ({
           team,
-          value: getTeamRankingValue(team, activeRankingFeature, mode),
+          value: getTeamRankingValue(team, activeRankingFeature, mode, squadValue),
         }))
         .filter(
           (entry): entry is { team: TeamSeasonStats; value: number } =>
@@ -235,7 +268,7 @@ export function ClubRankingPage({
             ? difference || a.team.team_name.localeCompare(b.team.team_name, 'fr')
             : -difference || a.team.team_name.localeCompare(b.team.team_name, 'fr')
         }),
-    [activeRankingFeature, leagueTeams, mode],
+    [activeRankingFeature, leagueTeams, mode, squadValue],
   )
 
   const axis = (feature: TeamRankingFeature) => ({
@@ -296,9 +329,11 @@ export function ClubRankingPage({
     (id: string, key: string) => {
       const team = teamsById.get(id)
       const feature = rankingFeatures.find((item) => item.key === key)
-      return team && feature ? getTeamRankingValue(team, feature, 'per_90') : null
+      return team && feature
+        ? getTeamRankingValue(team, feature, 'per_90', squadValue)
+        : null
     },
-    [rankingFeatures, teamsById],
+    [rankingFeatures, teamsById, squadValue],
   )
 
   const portraitInitialId = [...(clubRanking?.teams ?? [])].sort(
@@ -375,6 +410,7 @@ export function ClubRankingPage({
                 features={rankingFeatures}
                 value={activeRankingFeature.key}
                 mode={mode}
+                per="par match"
                 onChange={setSelectedRankingFeature}
               />
             ) : (
@@ -384,6 +420,7 @@ export function ClubRankingPage({
                   features={rankingFeatures}
                   value={xFeature.key}
                   mode={mode}
+                  per="par match"
                   onChange={setXKey}
                 />
                 <FeatureSelect
@@ -391,6 +428,7 @@ export function ClubRankingPage({
                   features={rankingFeatures}
                   value={yFeature.key}
                   mode={mode}
+                  per="par match"
                   onChange={setYKey}
                 />
               </>
@@ -453,6 +491,11 @@ export function ClubRankingPage({
                       <th scope="col">Rang</th>
                       <th scope="col">Club</th>
                       <th scope="col">Championnat</th>
+                      {activeRankingFeature.key !== SQUAD_VALUE_FEATURE.key && (
+                        <th scope="col" className="club-ranking-squad">
+                          Valeur de l’effectif
+                        </th>
+                      )}
                       <th scope="col" className="club-ranking-value-heading">
                         {activeLabel}
                       </th>
@@ -484,6 +527,13 @@ export function ClubRankingPage({
                           </button>
                         </th>
                         <td>{leagueName(team.league_key)}</td>
+                        {activeRankingFeature.key !== SQUAD_VALUE_FEATURE.key && (
+                          <td className="club-ranking-squad">
+                            {squadValues.has(team.team_id)
+                              ? formatEuros(squadValues.get(team.team_id) ?? 0)
+                              : '—'}
+                          </td>
+                        )}
                         <td className="club-ranking-value">
                           {formatRankingValue(value, activeRankingFeature)}
                           <ValueBar value={value} max={maxClubValue} />

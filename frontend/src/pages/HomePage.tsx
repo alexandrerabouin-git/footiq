@@ -24,18 +24,6 @@ type PlayerCard = {
   age: number | null
 }
 
-type Risers = {
-  since: string | null
-  current: string | null
-  players: (PlayerCard & { index: number; gain: number })[]
-}
-
-const longDate = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', {
-    day: 'numeric',
-    month: 'long',
-  })
-
 type HomeData = {
   counts: { players: number; regulars: number; clubs: number; leagues: number }
   featured: (PlayerCard & {
@@ -67,10 +55,12 @@ type HomeData = {
 }
 
 /** Radar des rôles : à quel point le joueur correspond à chaque rôle de son poste. */
+/** Radar des rôles du poste : la forme montre la façon de jouer d'un coup d'œil. */
 function RoleRadar({ axes }: { axes: { label: string; value: number }[] }) {
   const size = 220
   const c = size / 2
-  const r = 62
+  const r = 66
+  const best = Math.max(...axes.map((a) => a.value))
   const point = (i: number, value: number) => {
     const angle = -Math.PI / 2 + (i / axes.length) * Math.PI * 2
     return [
@@ -82,47 +72,69 @@ function RoleRadar({ axes }: { axes: { label: string; value: number }[] }) {
   return (
     <svg
       className="role-radar"
-      viewBox={`-48 0 ${size + 96} ${size - 20}`}
+      viewBox={`-62 4 ${size + 124} ${size - 8}`}
       aria-hidden="true"
     >
-      <g transform="translate(0 -10)">
-        {[25, 50, 75, 100].map((v) => (
-          <polygon key={v} points={ring(v)} className="role-radar-ring" />
-        ))}
-        {axes.map((_, i) => {
-          const [x, y] = point(i, 100)
-          return <line key={i} x1={c} y1={c} x2={x} y2={y} className="role-radar-ring" />
-        })}
-        <polygon
-          points={axes.map((axis, i) => point(i, axis.value).join(',')).join(' ')}
-          className="role-radar-shape"
-        />
-        {axes.map((axis, i) => {
-          const [x, y] = point(i, 132)
-          const words = axis.label.split(' ')
-          const half = Math.ceil(words.length / 2)
-          const lines =
-            axis.label.length > 14
-              ? [words.slice(0, half).join(' '), words.slice(half).join(' ')]
-              : [axis.label]
-          return (
-            <text
-              key={axis.label}
-              x={x}
-              y={y - (lines.length - 1) * 5}
-              textAnchor={Math.abs(x - c) < 8 ? 'middle' : x > c ? 'start' : 'end'}
-              className="role-radar-label"
-            >
-              {lines.map((line, j) => (
-                <tspan key={j} x={x} dy={j === 0 ? 0 : 10}>
-                  {line}
-                </tspan>
-              ))}
-            </text>
-          )
-        })}
-      </g>
+      {[25, 50, 75, 100].map((v) => (
+        <polygon key={v} points={ring(v)} className="role-radar-ring" />
+      ))}
+      {axes.map((_, i) => {
+        const [x, y] = point(i, 100)
+        return <line key={i} x1={c} y1={c} x2={x} y2={y} className="role-radar-ring" />
+      })}
+      <polygon
+        points={axes.map((axis, i) => point(i, axis.value).join(',')).join(' ')}
+        className="role-radar-shape"
+      />
+      {axes.map((axis, i) => {
+        const [x, y] = point(i, axis.value)
+        return <circle key={i} cx={x} cy={y} r={2.6} className="role-radar-dot" />
+      })}
+      {axes.map((axis, i) => {
+        const [x, y] = point(i, 128)
+        const words = axis.label.split(' ')
+        const half = Math.ceil(words.length / 2)
+        const lines =
+          axis.label.length > 13
+            ? [words.slice(0, half).join(' '), words.slice(half).join(' ')]
+            : [axis.label]
+        return (
+          <text
+            key={axis.label}
+            x={x}
+            y={y - (lines.length - 1) * 6 + 4}
+            textAnchor={Math.abs(x - c) < 8 ? 'middle' : x > c ? 'start' : 'end'}
+            className={`role-radar-label ${axis.value === best ? 'is-main' : ''}`}
+          >
+            {lines.map((line, j) => (
+              <tspan key={j} x={x} dy={j === 0 ? 0 : 12}>
+                {line}
+              </tspan>
+            ))}
+          </text>
+        )
+      })}
     </svg>
+  )
+}
+
+/** Les trois rôles qui correspondent le mieux au joueur, du plus fort au moins fort. */
+function TopRoles({ axes }: { axes: { label: string; value: number }[] }) {
+  const top = [...axes].sort((a, b) => b.value - a.value).slice(0, 3)
+  return (
+    <ol className="featured-roles" aria-label="Rôles qui lui correspondent le mieux">
+      {top.map((axis, i) => (
+        <li key={axis.label} className={i === 0 ? 'is-main' : undefined}>
+          <span className="featured-role-name" title={axis.label}>
+            {axis.label}
+          </span>
+          <span className="featured-role-bar" aria-hidden="true">
+            <span style={{ width: `${Math.max(4, axis.value)}%` }} />
+          </span>
+          <b>{Math.round(axis.value)}</b>
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -239,7 +251,6 @@ export function HomePage({
   onAsk: AskAssistant
 }) {
   const { data } = useApi<HomeData>(urls.home(tier))
-  const { data: rising } = useApi<Risers>(urls.risers(tier))
 
   const scatterPoints: ScatterPoint[] = (data?.scatter ?? []).map((p) => ({
     id: p.id,
@@ -372,7 +383,7 @@ export function HomePage({
           <SectionTitle
             kicker="Rôles de jeu"
             title="Joueurs à la une"
-            copy="Pour chaque poste, le titulaire qui incarne le mieux un rôle. Le chiffre est sa correspondance au rôle, sur 100 : la moyenne de ses centiles sur les stats qui définissent ce rôle. Le radar la montre pour chaque rôle du poste."
+            copy="Pour chaque poste, le titulaire qui incarne le mieux un rôle. Le chiffre est sa correspondance au rôle, sur 100 : la moyenne de ses centiles sur les stats qui définissent ce rôle. Le radar montre sa correspondance à chaque rôle du poste, les barres ses trois rôles les plus marqués."
             action={{
               label: 'Tous les portraits',
               onClick: () => onView('player-stats', 'portrait'),
@@ -395,16 +406,13 @@ export function HomePage({
                     fallback={initials(player.name)}
                   />
                   <span>
-                    <strong>{player.name}</strong>
-                    <small>
+                    <strong title={player.name}>{player.name}</strong>
+                    <small title={`${player.team} · ${player.league}`}>
                       {player.team} · {player.league}
                     </small>
                   </span>
                 </span>
-                <span className="featured-role">
-                  <span>{player.role}</span>
-                  <b title="Correspondance au rôle, sur 100">{player.role_score}</b>
-                </span>
+                <TopRoles axes={player.radar} />
               </button>
             ))}
           </div>
@@ -470,46 +478,6 @@ export function HomePage({
               )
             })}
           </div>
-        </section>
-      )}
-
-      {rising && rising.since && rising.players.length > 0 && (
-        <section className="home-block">
-          <SectionTitle
-            kicker="Depuis la dernière mise à jour"
-            title="Qui monte"
-            copy={`Les joueurs dont l’indice de niveau a le plus progressé depuis les données du ${longDate(rising.since)}. L’indice est la moyenne de leurs centiles sur les stats clés de leur poste, sur 100.`}
-          />
-          <ol className="risers">
-            {rising.players.map((player, index) => (
-              <li key={player.id}>
-                <button type="button" onClick={() => onOpen('player', player.id)}>
-                  <span className="board-rank">{index + 1}</span>
-                  <Crest
-                    className="ranking-entity-icon ranking-player-icon board-photo"
-                    imageUrl={player.image_url}
-                    fallback={initials(player.name)}
-                  />
-                  <span className="board-name">
-                    <strong>{player.name}</strong>
-                    <small>
-                      {player.team_image_url && (
-                        <img src={player.team_image_url} alt="" loading="lazy" />
-                      )}
-                      <span>{player.team}</span>
-                    </small>
-                    <small className="riser-position">{player.position_detail}</small>
-                  </span>
-                  <span className="riser-figure">
-                    <span className="riser-gain" title="Points d’indice gagnés">
-                      ▲ {formatNumber(player.gain, 1)}
-                    </span>
-                    <small>indice {player.index}</small>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
         </section>
       )}
 

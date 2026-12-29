@@ -387,7 +387,6 @@ export function PlayerReport({ id, compareId, onOpen }: ReportProps) {
             `${formatNumber(p.minutes)} min · ${formatNumber(p.playing_time_pct)} %`,
           ],
           ['Buts · passes', `${p.goals ?? 0} · ${p.assists ?? 0}`],
-          ['Note moyenne', p.average_rating ? formatNumber(p.average_rating, 2) : '—'],
         ]}
       />
       {other.data && (

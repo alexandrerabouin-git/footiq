@@ -18,13 +18,16 @@ export const urls = {
   playerPortrait: (id: string) => `/api/analysis/players/${encodeURIComponent(id)}`,
   directory: '/api/analysis/directory',
   playerSeason: (id: string) => `/api/analysis/players/${encodeURIComponent(id)}/season`,
+  teamSeason: (id: string) => `/api/analysis/teams/${encodeURIComponent(id)}/season`,
   teamNetwork: (id: string) => `/api/analysis/teams/${encodeURIComponent(id)}/network`,
   playerCards: (ids: string[]) =>
     `/api/analysis/players/cards?ids=${ids.map(encodeURIComponent).join(',')}`,
-  risers: (tier: Tier) => `/api/analysis/risers?tier=${tier}`,
   scoutOptions: '/api/analysis/scouting/options',
   scoutPlayers: '/api/analysis/scouting/players',
   scout: (query: string) => `/api/analysis/scouting?${query}`,
+  matches: (league: string) =>
+    `/api/analysis/matches?league=${encodeURIComponent(league)}`,
+  match: (id: string) => `/api/analysis/matches/${encodeURIComponent(id)}`,
   clubPortrait: (id: string) => `/api/analysis/teams/${encodeURIComponent(id)}`,
   team: (id: string, league: string) =>
     `/api/teams/${encodeURIComponent(id)}/season-stats` +
