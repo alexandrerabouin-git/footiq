@@ -11,6 +11,9 @@ services:
     environment:
       # une question à l'assistant par visiteur et par jour (modifiable dans backend/.env)
       ASSISTANT_DAILY_LIMIT: ${ASSISTANT_DAILY_LIMIT:-1}
+    volumes:
+      # appels sortants (IA, images) : IPv6 d'abord, IPv4 en repli
+      - ./deploy/gai.conf:/etc/gai.conf:ro
 
   web:
     build:
@@ -28,6 +31,12 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+
+# IPv6 sur le réseau interne (adresses privées, sortie par le serveur) : les appels du
+# backend vers internet passent en IPv6 quand le site visé le permet.
+networks:
+  default:
+    enable_ipv6: true
 
 volumes:
   caddy_data:

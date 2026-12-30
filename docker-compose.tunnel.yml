@@ -1,0 +1,28 @@
+# Accès par un tunnel Cloudflare, à ajouter aux deux autres fichiers quand l'IPv4 du serveur
+# n'est pas fiable (TUNNEL=1 dans backend/.env : deploy/update.sh l'inclut alors).
+#   docker compose --env-file backend/.env -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.tunnel.yml up -d
+# Le serveur ouvre lui-même la connexion vers Cloudflare, en IPv6 ; les visiteurs passent par
+# le réseau de Cloudflare. Tunnel rapide gratuit, sans compte ni domaine : l'adresse en
+# https://….trycloudflare.com est dans les journaux et change à chaque redémarrage du tunnel.
+#   docker compose … logs tunnel | grep trycloudflare.com
+services:
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    network_mode: host  # pour sortir en IPv6 (le réseau Docker n'en a qu'une adresse privée)
+    depends_on:
+      - web
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --edge-ip-version
+      - "6"
+      - --protocol
+      - http2
+      - --url
+      - https://localhost:443
+      - --http-host-header
+      - ${DOMAIN}
+      - --origin-server-name
+      - ${DOMAIN}
