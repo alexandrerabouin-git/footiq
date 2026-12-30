@@ -90,8 +90,13 @@ async def image_proxy(src: str = Query(..., max_length=300)):
         raise HTTPException(status_code=400, detail="Image non autorisée.")
     body = _images.get(src)
     if body is None:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(src)
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(src)
+        except httpx.InvalidURL:
+            raise HTTPException(status_code=400, detail="Image non autorisée.")
+        except httpx.HTTPError:  # CDN injoignable : erreur passagère, pas un plantage
+            raise HTTPException(status_code=502, detail="Image momentanément indisponible.")
         if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image/"):
             raise HTTPException(status_code=404, detail="Image introuvable.")
         body = response.content[:2_000_000]
