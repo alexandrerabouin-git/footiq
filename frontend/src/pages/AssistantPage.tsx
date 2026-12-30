@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { preload } from '../api'
 import { demoHeaders } from '../demo'
 import type { OpenPortrait } from '../components/Portrait'
 import { ClubReport, PlayerReport } from '../components/Report'
@@ -69,6 +70,7 @@ function Inline({
         key={key}
         type="button"
         className="assistant-name"
+        {...preload(link.kind, link.id)}
         onClick={() => onOpen(link.kind, link.id)}
       >
         {value}
@@ -401,6 +403,7 @@ export function AssistantPage({
                       <button
                         key={link.id}
                         type="button"
+                        {...preload(link.kind, link.id)}
                         onClick={() => onOpen(link.kind, link.id)}
                       >
                         <Crest

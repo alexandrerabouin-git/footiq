@@ -1,14 +1,16 @@
 import logging
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.analysis.data import get_dataset
 from app.analysis.home import home
 from app.analysis.matches import match_detail, match_list
 from app.analysis.matchviz import club_network, club_season_form, player_season_detail
 from app.config import DOMESTIC_PATTERN, TIER_PATTERN
 from app.analysis.report import club_report, key_stats_table, player_card, player_report
 from app.analysis.scouting import SORTS, directory, options, player_index, scout
+from app.cache import cached_response
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
@@ -25,14 +27,20 @@ def _run(build, entity_id: str, missing: str) -> dict:
     return result
 
 
+def _cached(request: Request, key: tuple, build):
+    """Réponse calculée, compressée et gardée jusqu'au prochain jeu de données : les visites
+    suivantes la reçoivent tout de suite (ou un 304 si le navigateur l'a déjà)."""
+    return cached_response(request, ("analysis", get_dataset().loaded_at, *key), build)
+
+
 @router.get("/home")
-def home_page(tier: str = Query("top5", pattern=TIER_PATTERN)):
-    return home(tier)
+def home_page(request: Request, tier: str = Query("top5", pattern=TIER_PATTERN)):
+    return _cached(request, ("home", tier), lambda: home(tier))
 
 
 @router.get("/players/key-stats")
-def players_key_stats(tier: str = Query("top5", pattern=TIER_PATTERN)):
-    return key_stats_table(tier)
+def players_key_stats(request: Request, tier: str = Query("top5", pattern=TIER_PATTERN)):
+    return _cached(request, ("key-stats", tier), lambda: key_stats_table(tier))
 
 
 def _split(text: str | None) -> list[str]:
@@ -40,19 +48,19 @@ def _split(text: str | None) -> list[str]:
 
 
 @router.get("/directory")
-def search_directory():
+def search_directory(request: Request):
     """Annuaire des joueurs et clubs de tous les niveaux, pour la recherche globale."""
-    return directory()
+    return _cached(request, ("directory",), directory)
 
 
 @router.get("/scouting/options")
-def scouting_options():
-    return options()
+def scouting_options(request: Request):
+    return _cached(request, ("scouting-options",), options)
 
 
 @router.get("/scouting/players")
-def scouting_players():
-    return player_index()
+def scouting_players(request: Request):
+    return _cached(request, ("scouting-players",), player_index)
 
 
 @router.get("/scouting")
@@ -105,41 +113,45 @@ def player_cards(ids: str = Query(..., max_length=2000)):
     return [card for pid in _split(ids)[:60] if (card := player_card(pid))]
 
 
+def _entity(request: Request, kind: str, build, entity_id: str, missing: str):
+    return _cached(request, (kind, entity_id), lambda: _run(build, entity_id, missing))
+
+
 @router.get("/players/{player_id}/season")
-def player_season(player_id: str):
+def player_season(request: Request, player_id: str):
     """Forme match par match et carte des tirs."""
-    return _run(player_season_detail, player_id, "Player not found.")
+    return _entity(request, "player-season", player_season_detail, player_id, "Player not found.")
 
 
 @router.get("/teams/{team_id}/season")
-def team_season(team_id: str):
+def team_season(request: Request, team_id: str):
     """Forme match par match du club (score, résultat, xG pour et contre)."""
-    return _run(club_season_form, team_id, "Team not found.")
+    return _entity(request, "team-season", club_season_form, team_id, "Team not found.")
 
 
 @router.get("/teams/{team_id}/network")
-def team_network(team_id: str):
+def team_network(request: Request, team_id: str):
     """Réseau de passes moyen de la saison."""
-    return _run(club_network, team_id, "Team not found.")
+    return _entity(request, "team-network", club_network, team_id, "Team not found.")
 
 
 @router.get("/matches")
-def matches(league: str = Query(..., pattern=DOMESTIC_PATTERN)):
+def matches(request: Request, league: str = Query(..., pattern=DOMESTIC_PATTERN)):
     """Matchs joués d'un championnat, du plus récent au plus ancien."""
-    return _run(match_list, league, "League not found.")
+    return _entity(request, "matches", match_list, league, "League not found.")
 
 
 @router.get("/matches/{match_id}")
-def match(match_id: str):
+def match(request: Request, match_id: str):
     """Fiche d'un match : récap, compos, stats des équipes et de chaque joueur."""
-    return _run(match_detail, match_id, "Match not found.")
+    return _entity(request, "match", match_detail, match_id, "Match not found.")
 
 
 @router.get("/players/{player_id}")
-def player_analysis(player_id: str):
-    return _run(player_report, player_id, "Player not found.")
+def player_analysis(request: Request, player_id: str):
+    return _entity(request, "player", player_report, player_id, "Player not found.")
 
 
 @router.get("/teams/{team_id}")
-def team_analysis(team_id: str):
-    return _run(club_report, team_id, "Team not found.")
+def team_analysis(request: Request, team_id: str):
+    return _entity(request, "team", club_report, team_id, "Team not found.")

@@ -380,6 +380,8 @@ _lock = threading.Lock()
 _refreshing = threading.Lock()
 _reload_requested = threading.Event()
 _dataset: Dataset | None = None
+# Appelées (sans argument) dès qu'un nouveau jeu de données remplace l'ancien.
+after_reload: list = []
 
 
 def reload_soon() -> None:
@@ -403,6 +405,8 @@ def _refresh() -> None:
         fresh = _load()
         with _lock:
             _dataset = fresh
+        for hook in after_reload:
+            hook()
     except Exception:
         import logging
 

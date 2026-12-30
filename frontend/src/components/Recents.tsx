@@ -1,4 +1,5 @@
 import type { DirectoryEntry } from '../directory'
+import { preload } from '../api'
 import type { OpenPortrait } from './Portrait'
 import { Crest } from './ui'
 
@@ -19,7 +20,11 @@ export function Recents({
       <ul>
         {entries.map((entry) => (
           <li key={entry.id}>
-            <button type="button" onClick={() => onOpen(entry.kind, entry.id)}>
+            <button
+              type="button"
+              {...preload(entry.kind, entry.id)}
+              onClick={() => onOpen(entry.kind, entry.id)}
+            >
               <Crest
                 className={`recents-crest ${entry.kind}`}
                 imageUrl={entry.imageUrl}

@@ -1,4 +1,4 @@
-import { urls, useApi } from '../api'
+import { preload, urls, useApi } from '../api'
 import type { OpenPortrait } from '../components/Portrait'
 import { StarIcon } from '../components/Portrait'
 import { Crest } from '../components/ui'
@@ -147,7 +147,11 @@ export function WatchlistPage({
                     ))}
                   </ul>
                   <div className="scout-actions">
-                    <button type="button" onClick={() => onOpen('player', card.id)}>
+                    <button
+                      type="button"
+                      {...preload('player', card.id)}
+                      onClick={() => onOpen('player', card.id)}
+                    >
                       Portrait
                     </button>
                     <button

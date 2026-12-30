@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { TIERS, type Tier } from '../tiers'
-import { urls, useApi } from '../api'
+import { preload, urls, useApi } from '../api'
 import { formatNumber, initials, percentileColor } from '../format'
 import { countryName, formatDate, formatEuros } from '../profile'
 import type { ClubPortrait, PlayerPortrait, PortraitStat, PortraitTheme } from '../types'
@@ -512,6 +512,7 @@ function PlayerView({
             <button
               type="button"
               className="portrait-club-link"
+              {...preload('club', p.team_id)}
               onClick={() => p.team_id && onOpen('club', p.team_id)}
               disabled={!p.team_id}
               title="Voir le portrait du club"
@@ -869,6 +870,7 @@ function ClubView({
                     <button
                       key={leader.label}
                       type="button"
+                      {...preload('player', leader.id)}
                       onClick={() => onOpen('player', leader.id)}
                     >
                       <small>{leader.label}</small>

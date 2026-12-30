@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react'
-import { urls, useApi } from '../api'
+import { preload, urls, useApi } from '../api'
 import { formatNumber, initials, percentileColor } from '../format'
 import { TEAM_PIZZA } from '../stats'
 import type { ClubPortrait, PlayerPortrait, PortraitStat, PortraitTheme } from '../types'
@@ -561,7 +561,11 @@ export function ClubReport({ id, compareId, onOpen }: ReportProps) {
             <ul className="report-people">
               {c.key_players.map((player) => (
                 <li key={player.id}>
-                  <button type="button" onClick={() => onOpen('player', player.id)}>
+                  <button
+                    type="button"
+                    {...preload('player', player.id)}
+                    onClick={() => onOpen('player', player.id)}
+                  >
                     <Crest
                       className="assistant-crest player"
                       imageUrl={player.image_url}

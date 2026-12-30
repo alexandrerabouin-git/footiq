@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { urls, useApi } from '../api'
+import { preload, urls, useApi } from '../api'
 import type { OpenPortrait } from '../components/Portrait'
 import { BallIcon, RatingBadge, TargetIcon } from '../components/SeasonViz'
 import { Crest, PitchLines } from '../components/ui'
@@ -762,6 +762,7 @@ function PlayerPanel({
         <button
           type="button"
           className="match-player-open"
+          {...preload('player', p.id)}
           onClick={() => onOpen('player', p.id)}
         >
           Voir le portrait de {p.name} →

@@ -1,6 +1,6 @@
 import { Activity, useCallback, useMemo, useState } from 'react'
 import { formatEuros } from '../profile'
-import { urls, useApi } from '../api'
+import { preload, urls, useApi } from '../api'
 import { FeatureSelect } from '../components/FeatureSelect'
 import { ScatterChart } from '../components/ScatterChart'
 import { ModeSwitch } from '../components/stat'
@@ -506,6 +506,7 @@ export function ClubRankingPage({
                       <tr
                         key={`${team.league_key}-${team.team_id}`}
                         className="is-link"
+                        {...preload('club', team.team_id)}
                         onClick={() => onOpen('club', team.team_id)}
                       >
                         <td className="club-ranking-rank">{index + 1}</td>

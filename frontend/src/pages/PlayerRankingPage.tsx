@@ -1,5 +1,5 @@
 import { Activity, useCallback, useMemo, useState, type CSSProperties } from 'react'
-import { urls, useApi } from '../api'
+import { preload, urls, useApi } from '../api'
 import { FeatureSelect } from '../components/FeatureSelect'
 import { ScatterChart } from '../components/ScatterChart'
 import { ModeSwitch } from '../components/stat'
@@ -687,6 +687,7 @@ export function PlayerRankingPage({
                           <tr
                             key={player.player_id}
                             className="is-link"
+                            {...preload('player', player.player_id)}
                             onClick={() => onOpen('player', player.player_id)}
                           >
                             <td className="club-ranking-rank">{index + 1}</td>

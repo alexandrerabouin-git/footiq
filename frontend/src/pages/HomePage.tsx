@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { SEASON, urls, useApi } from '../api'
+import { preload, SEASON, urls, useApi } from '../api'
 import type { AskAssistant } from '../App'
 import type { OpenPortrait } from '../components/Portrait'
 import { EntityPicker } from '../components/ProfileExplorer'
@@ -10,7 +10,6 @@ import { formatNumber, initials } from '../format'
 import type { AppSection, SectionView } from '../sections'
 import { tierOf, type Tier } from '../tiers'
 import type { DirectoryEntry } from '../directory'
-import type { PlayerCollection } from '../types'
 
 type PlayerCard = {
   id: string
@@ -241,7 +240,6 @@ export function HomePage({
   onView,
   onAsk,
 }: {
-  collection: PlayerCollection
   tier: Tier
   /** Recherche : joueurs et clubs de tous les niveaux. */
   search: DirectoryEntry[]
@@ -395,6 +393,7 @@ export function HomePage({
                 key={player.id}
                 type="button"
                 className="featured-card"
+                {...preload('player', player.id)}
                 onClick={() => onOpen('player', player.id)}
               >
                 <span className="featured-group">{player.group}</span>
@@ -443,7 +442,11 @@ export function HomePage({
                   <ol>
                     {board.rows.map((row, index) => (
                       <li key={row.id}>
-                        <button type="button" onClick={() => onOpen('player', row.id)}>
+                        <button
+                          type="button"
+                          {...preload('player', row.id)}
+                          onClick={() => onOpen('player', row.id)}
+                        >
                           <span className="board-rank">{index + 1}</span>
                           <Crest
                             className="ranking-entity-icon ranking-player-icon board-photo"
@@ -503,7 +506,11 @@ export function HomePage({
                 <ol>
                   {style.clubs.map((club) => (
                     <li key={club.id}>
-                      <button type="button" onClick={() => onOpen('club', club.id)}>
+                      <button
+                        type="button"
+                        {...preload('club', club.id)}
+                        onClick={() => onOpen('club', club.id)}
+                      >
                         <Crest
                           className="ranking-entity-icon standing-crest"
                           imageUrl={club.image_url}

@@ -30,6 +30,10 @@
 		@pages not path /assets/*
 		header @pages Cache-Control "no-cache"
 		try_files {path} /index.html
-		file_server
+		# Copies .br/.gz préparées à la compilation (scripts/precompress.mjs) : plus légères
+		# que la compression à la volée, et rien à recalculer à chaque visite.
+		file_server {
+			precompressed br gzip
+		}
 	}
 }

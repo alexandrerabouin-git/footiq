@@ -117,6 +117,9 @@ def run_dbt() -> bool:
 
             invalidate_all()
             reload_soon()
+            from app.analysis.data import get_dataset
+
+            get_dataset()  # lance le recalcul tout de suite, puis la préparation des pages
         else:
             logger.error("dbt build failed after %.0f s:\n%s", seconds, result.stdout[-3000:])
         return success

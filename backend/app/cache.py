@@ -14,15 +14,23 @@ from collections.abc import Callable
 from weakref import WeakKeyDictionary
 
 from fastapi import Request, Response
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-MAX_RESPONSES = 256
+try:  # Brotli : 2 à 2,5 fois plus léger que gzip sur nos listes de joueurs
+    import brotli
+except ImportError:  # pragma: no cover - installé en production (requirements.txt)
+    brotli = None
+
+MAX_RESPONSES = 1024
+BROTLI_QUALITY = 9  # 11 gagne encore 15 % mais coûte 5 s par grosse liste
 
 _generation = 0
 _lock = threading.Lock()
 _key_locks: dict[tuple, threading.Lock] = {}
-_responses: OrderedDict[tuple, tuple[int, bytes, str]] = OrderedDict()
+# clé -> (génération, corps gzip, corps brotli ou None, ETag)
+_responses: OrderedDict[tuple, tuple[int, bytes, bytes | None, str]] = OrderedDict()
 
 
 @event.listens_for(Session, "after_flush")
@@ -70,7 +78,7 @@ def cached_by_session(function: Callable) -> Callable:
     return wrapper
 
 
-def _load(key: tuple, build: Callable[[], dict]) -> tuple[bytes, str]:
+def _load(key: tuple, build: Callable[[], dict]) -> tuple[bytes, bytes | None, str]:
     with _lock:
         key_lock = _key_locks.setdefault(key, threading.Lock())
     try:
@@ -81,18 +89,21 @@ def _load(key: tuple, build: Callable[[], dict]) -> tuple[bytes, str]:
                 saved = _responses.get(key)
                 if saved is not None and saved[0] == generation:
                     _responses.move_to_end(key)
-                    return saved[1], saved[2]
+                    return saved[1], saved[2], saved[3]
             content = json.dumps(
-                build(), ensure_ascii=False, separators=(",", ":")
+                build(), ensure_ascii=False, separators=(",", ":"), default=jsonable_encoder
             ).encode()
-            body = gzip.compress(content, compresslevel=5, mtime=0)
-            etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+            # Compressé une fois, servi des milliers de fois : on prend le meilleur réglage.
+            body = gzip.compress(content, compresslevel=9, mtime=0)
+            small = brotli.compress(content, quality=BROTLI_QUALITY) if brotli else None
+            # Même contenu, même ETag, même après un recalcul : le navigateur reçoit un 304.
+            etag = f'"{hashlib.sha256(content).hexdigest()[:32]}"'
             with _lock:
-                _responses[key] = (generation, body, etag)
+                _responses[key] = (generation, body, small, etag)
                 _responses.move_to_end(key)
                 while len(_responses) > MAX_RESPONSES:
                     _responses.popitem(last=False)
-            return body, etag
+            return body, small, etag
     finally:
         with _lock:
             if not key_lock.locked():
@@ -103,7 +114,10 @@ def cached_response(
     request: Request, key: tuple, build: Callable[[], dict]
 ) -> Response:
     """Serve ``build()`` as JSON, compressed and revalidated with an ETag."""
-    body, etag = _load(key, build)
+    from app.warmup import remember
+
+    remember(request)
+    body, small, etag = _load(key, build)
     headers = {
         "ETag": etag,
         "Cache-Control": "no-cache",
@@ -111,7 +125,11 @@ def cached_response(
     }
     if request.headers.get("if-none-match", "").removeprefix("W/") == etag:
         return Response(status_code=304, headers=headers)
-    if "gzip" in request.headers.get("accept-encoding", ""):
+    accepted = request.headers.get("accept-encoding", "")
+    if small is not None and "br" in accepted:
+        body = small
+        headers["Content-Encoding"] = "br"
+    elif "gzip" in accepted:
         headers["Content-Encoding"] = "gzip"
     else:
         body = gzip.decompress(body)

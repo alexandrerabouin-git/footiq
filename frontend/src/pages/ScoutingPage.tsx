@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { urls, useApi } from '../api'
+import { preload, urls, useApi } from '../api'
 import { StarIcon, type OpenPortrait } from '../components/Portrait'
 import { useWatchlist } from '../watchlist'
 import { EntityPicker, type ProfileEntity } from '../components/ProfileExplorer'
@@ -246,7 +246,7 @@ function ResultCard({
         {r.playing_time_pct} % du temps de jeu
       </p>
       <div className="scout-actions">
-        <button type="button" onClick={() => onOpen('player', r.id)}>
+        <button type="button" {...preload('player', r.id)} onClick={() => onOpen('player', r.id)}>
           Portrait
         </button>
         <button

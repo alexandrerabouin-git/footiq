@@ -1,5 +1,7 @@
 import {
   Activity,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -11,16 +13,12 @@ import { prefetch, SEASON, urls, useApi } from './api'
 import type { OpenPortrait } from './components/Portrait'
 import { BackToTop, NotFound, PageSkeleton, SiteFooter } from './components/Chrome'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { LegalPage } from './components/Legal'
 import { EntityPicker } from './components/ProfileExplorer'
 import { BrandMark, Icon } from './components/ui'
 import { useDirectory, useRecents } from './directory'
-import { AssistantPage } from './pages/AssistantPage'
 import { ClubRankingPage } from './pages/ClubRankingPage'
 import { HomePage } from './pages/HomePage'
-import { MatchesPage } from './pages/MatchesPage'
 import { PlayerRankingPage } from './pages/PlayerRankingPage'
-import { ScoutingPage } from './pages/ScoutingPage'
 import {
   hasViews,
   LEGAL_PATH,
@@ -29,7 +27,6 @@ import {
   WATCHLIST_PATH,
   type Route,
 } from './routing'
-import { WatchlistPage } from './pages/WatchlistPage'
 import { useWatchlist } from './watchlist'
 import { StarIcon } from './components/Portrait'
 import {
@@ -43,6 +40,24 @@ import { useTheme } from './theme'
 import { TIERS, tierOf, type Tier } from './tiers'
 import type { PlayerCollection } from './types'
 import './App.css'
+
+// Pages secondaires : téléchargées à part, juste après l'affichage de la première page.
+const ScoutingPage = lazy(() =>
+  import('./pages/ScoutingPage').then((m) => ({ default: m.ScoutingPage })),
+)
+const AssistantPage = lazy(() =>
+  import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })),
+)
+const MatchesPage = lazy(() =>
+  import('./pages/MatchesPage').then((m) => ({ default: m.MatchesPage })),
+)
+const WatchlistPage = lazy(() =>
+  import('./pages/WatchlistPage').then((m) => ({ default: m.WatchlistPage })),
+)
+const LegalPage = lazy(() =>
+  import('./components/Legal').then((m) => ({ default: m.LegalPage })),
+)
+const pageLoading = <PageSkeleton label="Chargement de la page…" />
 
 type Focus = { id: string; nonce: number }
 
@@ -424,23 +439,29 @@ function App() {
 
       <section className="page-content" id="contenu" tabIndex={-1}>
         {page === 'notFound' && <NotFound onHome={() => openSection('home')} />}
-        {page === 'legal' && <LegalPage />}
+        {page === 'legal' && (
+          <Suspense fallback={pageLoading}>
+            <LegalPage />
+          </Suspense>
+        )}
         {page === 'watchlist' && (
           <ErrorBoundary resetKey={url}>
-            <WatchlistPage
-              onOpen={openPortrait}
-              onCompare={(ids, idsTier) => {
-                setPage(null)
-                setTier(idsTier)
-                setCompare((all) => ({ ...all, 'player-stats': ids }))
-                setCompareRequest((all) => ({
-                  ...all,
-                  'player-stats': { ids, nonce: Date.now() },
-                }))
-                openView('player-stats', 'profile')
-              }}
-              onScout={() => openSection('scouting')}
-            />
+            <Suspense fallback={pageLoading}>
+              <WatchlistPage
+                onOpen={openPortrait}
+                onCompare={(ids, idsTier) => {
+                  setPage(null)
+                  setTier(idsTier)
+                  setCompare((all) => ({ ...all, 'player-stats': ids }))
+                  setCompareRequest((all) => ({
+                    ...all,
+                    'player-stats': { ids, nonce: Date.now() },
+                  }))
+                  openView('player-stats', 'profile')
+                }}
+                onScout={() => openSection('scouting')}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
         {!offPage && activeSection !== 'home' && (
@@ -472,8 +493,10 @@ function App() {
           </nav>
         )}
 
+        {/* Seuls les joueurs et les clubs ont besoin des effectifs : l'accueil s'affiche sans. */}
         {!allTiers &&
           !offPage &&
+          activeSection !== 'home' &&
           (loading ? (
             <PageSkeleton label={`Chargement des données ${tierOf(tier).of}…`} />
           ) : error ? (
@@ -494,21 +517,20 @@ function App() {
           ) : null)}
 
         {/* Les pages restent montées : filtres conservés, changement d'onglet immédiat. */}
+        <Activity mode={offPage ? 'hidden' : mode('home')}>
+          <ErrorBoundary resetKey={url}>
+            <HomePage
+              tier={tier}
+              search={directory.entries}
+              recents={recentEntries}
+              onOpen={openPortrait}
+              onView={openView}
+              onAsk={ask}
+            />
+          </ErrorBoundary>
+        </Activity>
         {collection && (
           <>
-            <Activity mode={offPage ? 'hidden' : mode('home')}>
-              <ErrorBoundary resetKey={url}>
-                <HomePage
-                  collection={collection}
-                  tier={tier}
-                  search={directory.entries}
-                  recents={recentEntries}
-                  onOpen={openPortrait}
-                  onView={openView}
-                  onAsk={ask}
-                />
-              </ErrorBoundary>
-            </Activity>
             <Activity mode={offPage ? 'hidden' : mode('player-stats')}>
               <ErrorBoundary resetKey={url}>
                 <PlayerRankingPage
@@ -545,29 +567,35 @@ function App() {
         )}
         <Activity mode={offPage ? 'hidden' : mode('matches')}>
           <ErrorBoundary resetKey={url}>
-            <MatchesPage
-              tier={tier}
-              leagues={collection?.leagues ?? []}
-              matchId={matchFocus.id}
-              player={matchFocus.player}
-              onMatch={(id, player) => {
-                setMatchFocus({ id, player })
-                if (id) window.scrollTo({ top: 0, behavior: 'instant' })
-              }}
-              onPlayer={(player) => setMatchFocus((current) => ({ ...current, player }))}
-              onOpen={openPortrait}
-            />
+            <Suspense fallback={pageLoading}>
+              <MatchesPage
+                tier={tier}
+                leagues={collection?.leagues ?? []}
+                matchId={matchFocus.id}
+                player={matchFocus.player}
+                onMatch={(id, player) => {
+                  setMatchFocus({ id, player })
+                  if (id) window.scrollTo({ top: 0, behavior: 'instant' })
+                }}
+                onPlayer={(player) => setMatchFocus((current) => ({ ...current, player }))}
+                onOpen={openPortrait}
+              />
+            </Suspense>
           </ErrorBoundary>
         </Activity>
         {/* Scouting et assistant ne dépendent pas du niveau choisi : toujours montés. */}
         <Activity mode={offPage ? 'hidden' : mode('scouting')}>
           <ErrorBoundary resetKey={url}>
-            <ScoutingPage onOpen={openPortrait} />
+            <Suspense fallback={pageLoading}>
+              <ScoutingPage onOpen={openPortrait} />
+            </Suspense>
           </ErrorBoundary>
         </Activity>
         <Activity mode={offPage ? 'hidden' : mode('assistant')}>
           <ErrorBoundary resetKey={url}>
-            <AssistantPage onOpen={openPortrait} question={question} />
+            <Suspense fallback={pageLoading}>
+              <AssistantPage onOpen={openPortrait} question={question} />
+            </Suspense>
           </ErrorBoundary>
         </Activity>
       </section>

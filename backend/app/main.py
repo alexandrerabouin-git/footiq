@@ -14,6 +14,8 @@ from app.appearances import get_latest_player_appearances
 from app.cache import cached_response
 from app.config import DEFAULT_SEASON, DOMESTIC_PATTERN, TIER_PATTERN, leagues_of_tier
 from app.db import get_database_url, get_session_factory, initialize_schema
+from app import warmup
+from app.analysis import data as analysis_data
 from app.analysis.router import router as analysis_router
 from app.assistant import router as assistant_router
 from app.enrichment import router as enrichment_router
@@ -56,10 +58,14 @@ def warm_up() -> None:
         roles()  # charge les données et apprend les rôles de jeu
     except Exception:
         logger.warning("Analysis warm-up skipped", exc_info=True)
+    warmup.warm()  # grandes listes prêtes avant le premier visiteur
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Nouveau jeu de données (toutes les 15 min, ou après une synchro) : pages refaites en fond.
+    if warmup.warm_soon not in analysis_data.after_reload:
+        analysis_data.after_reload.append(warmup.warm_soon)
     threading.Thread(target=warm_up, daemon=True).start()
     scheduler = asyncio.create_task(run_scheduler())
     yield
@@ -141,7 +147,8 @@ def top_5_league_players(
                     "Start a sync with POST /api/players/top-5-leagues/sync."
                 ),
             )
-        return result
+        # Les listes globales répètent celles des ligues (moitié du poids) : le site lit les ligues.
+        return {k: v for k, v in result.items() if k not in ("players", "teams")}
 
     return cached_response(request, ("players", season, league, tier), build)
 
