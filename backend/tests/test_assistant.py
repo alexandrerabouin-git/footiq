@@ -335,6 +335,20 @@ class AnswerLoopTests(unittest.TestCase):
         with mock.patch.object(assistant, "_complete", side_effect=lambda *_, **__: next(replies)),                 mock.patch.object(assistant, "get_dataset", return_value=dataset),                 mock.patch.object(assistant, "system_prompt", return_value="sys"),                 mock.patch.dict(assistant.TOOLS, tools or {}):
             return assistant.answer([{"role": "user", "content": "?"}])
 
+    def test_empty_answer_benches_the_model_and_lets_the_next_one_write(self):
+        assistant._cooldown.clear()
+        self.addCleanup(assistant._cooldown.clear)
+        call = ({"content": "", "tool_calls": [{"id": "c1", "function": {
+            "name": "trouver", "arguments": json.dumps({"nom": "x"})}}]}, "Groq · a", 5)
+        tools = {"trouver": mock.Mock(return_value={"joueurs": [], "clubs": []})}
+        result = self._run([call, ({"content": "  "}, "NVIDIA · b", 5),
+                            ({"content": "Réponse."}, "Groq · a", 5)], tools)
+        self.assertEqual(result["answer"], "Réponse.")
+        self.assertGreater(assistant._cooldown["b"], time.time() + 60)
+        # vide jusqu'au bout : échec (question rendue, rien en cache) plutôt qu'une réponse vide
+        with self.assertRaises(assistant.Unavailable):
+            self._run([call] + [({"content": ""}, "NVIDIA · b", 5)] * assistant.MAX_TOOL_ROUNDS)
+
     def test_answer_without_consulting_the_base_is_refused(self):
         # le modèle répond de mémoire (« Paris ») sans appeler d'outil
         result = self._run([({"content": "La capitale de la France est Paris."}, "m", 5)])

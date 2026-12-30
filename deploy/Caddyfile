@@ -12,6 +12,11 @@
 		-Server
 	}
 
+	# Adresse du visiteur posée par le tunnel Cloudflare (docker-compose.tunnel.yml), qui se
+	# connecte depuis le serveur lui-même ; venue d'ailleurs, elle pourrait être inventée.
+	@outside not remote_ip private_ranges
+	request_header @outside -Cf-Connecting-Ip
+
 	# API : le backend n'est joignable que par ce chemin
 	handle /api/* {
 		reverse_proxy backend:8000

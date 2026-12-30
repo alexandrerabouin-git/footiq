@@ -698,6 +698,14 @@ def answer(history: list[dict]) -> dict:
             if not grounded:
                 return _refusal(models, tokens, start, steps)
             text = _tidy(_strip_reasoning(msg.get("content")))
+            if not text:
+                # Réponse vide (vu avec Nemotron en relais) : ce modèle est mis de côté et le
+                # suivant reprend les mêmes données ; sinon, échec sans décompte ni cache.
+                logger.warning("Assistant: empty answer from %s", model)
+                _cooldown[model.split(" · ", 1)[-1]] = time.time() + 120
+                if round_ < MAX_TOOL_ROUNDS:
+                    continue
+                raise Unavailable(f"réponse vide de {model}")
             links = _links(cited, used, text)
             # Garde-fou : il parle d'une entité seulement repérée par trouver, sans avoir lu ses
             # données ; ses chiffres viendraient de sa mémoire. On lui fait ouvrir la fiche.
@@ -724,7 +732,7 @@ def answer(history: list[dict]) -> dict:
                 continue
             logger.info("Assistant: %s, %d tool calls, %d tokens, %.1f s",
                         " > ".join(models), len(steps), tokens, time.time() - start)
-            return {"answer": text or "Je n'ai pas de réponse.", "links": links, "steps": steps,
+            return {"answer": text, "links": links, "steps": steps,
                     "reports": _merge_reports(reports),
                     "model": " > ".join(models), "tokens": tokens,
                     "seconds": round(time.time() - start, 1)}
